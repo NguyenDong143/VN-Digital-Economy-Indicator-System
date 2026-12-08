@@ -1,7 +1,8 @@
+import json
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 from pydantic import field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 BASE_DIR = Path(__file__).resolve().parents[2]
@@ -23,7 +24,7 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     FORECAST_START_YEAR: int = 2026
     FORECAST_START_QUARTER: int = 3
-    CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+    CORS_ORIGINS: Annotated[list[str], NoDecode] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
     model_config = SettingsConfigDict(
         env_file=str(BASE_DIR / ".env"),
@@ -50,8 +51,9 @@ class Settings(BaseSettings):
             stripped = value.strip()
             if not stripped:
                 return []
-            if not stripped.startswith("["):
-                return [item.strip() for item in stripped.split(",") if item.strip()]
+            if stripped.startswith("["):
+                return json.loads(stripped)
+            return [item.strip().rstrip("/") for item in stripped.split(",") if item.strip()]
         return value
 
     @model_validator(mode="after")
