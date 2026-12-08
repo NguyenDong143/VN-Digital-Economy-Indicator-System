@@ -1,0 +1,11 @@
+[project]
+name = "vn-digital-economy-monorepo"
+version = "3.0.0"
+description = "Data Science Monorepo for Vietnam National Quarterly Digital Economy (VN-KTS)"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = [".", "apps/api", "packages/kts-core/src"]
+testpaths = ["packages/kts-core/tests", "apps/api/tests"]

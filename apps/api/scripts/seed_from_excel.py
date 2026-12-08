@@ -1,0 +1,216 @@
+import argparse
+import asyncio
+from decimal import Decimal
+import os
+from pathlib import Path
+import sys
+
+from sqlalchemy import delete, select
+
+API_DIR = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[3]
+KTS_CORE_SRC = REPO_ROOT / "packages" / "kts-core" / "src"
+for p in (str(API_DIR), str(KTS_CORE_SRC)):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+from app.core.security import hash_password
+from app.db.models import (
+    Base,
+    DtiBetaParam,
+    EntryType,
+    IctSpendingParam,
+    MacroInput,
+    PeriodType as DbPeriodType,
+    Province,
+    Sector,
+    User,
+    UserRole,
+)
+from app.db.session import AsyncSessionLocal, engine
+from kts_core import load_kts_excel_dataset
+
+
+async def seed_database(excel_path: Path, if_empty: bool = False) -> bool:
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    if if_empty:
+        async with AsyncSessionLocal() as check_db:
+            existing_prov = (await check_db.execute(select(Province.id).limit(1))).scalar_one_or_none()
+            if existing_prov is not None:
+                return False
+
+    dataset = load_kts_excel_dataset(excel_path)
+
+    async with AsyncSessionLocal() as db:
+        await db.execute(delete(MacroInput))
+        await db.execute(delete(IctSpendingParam))
+        await db.execute(delete(DtiBetaParam))
+        await db.execute(delete(User))
+
+        # 1. Provinces (VN + 34 provinces for DTI/Beta reference)
+        provinces_by_code = {p.code: p for p in (await db.execute(select(Province))).scalars().all()}
+        if "VN" not in provinces_by_code:
+            vn = Province(code="VN", name="Việt Nam", is_national=True, is_active=True)
+            db.add(vn)
+            await db.flush()
+            provinces_by_code["VN"] = vn
+
+        for code, raw_name in dataset.province_names.items():
+            if code not in provinces_by_code:
+                prov = Province(code=code, name=raw_name, is_national=False, is_active=True)
+                db.add(prov)
+                await db.flush()
+                provinces_by_code[code] = prov
+
+        # 2. Sectors (N1..N22)
+        sectors_by_code = {s.code: s for s in (await db.execute(select(Sector))).scalars().all()}
+        for sec_data in dataset.sectors:
+            code = sec_data["code"]
+            if code not in sectors_by_code:
+                sec = Sector(
+                    code=code,
+                    name=sec_data["name"],
+                    is_core_ict=sec_data["is_core_ict"],
+                    display_order=sec_data["display_order"],
+                    is_active=True,
+                )
+                db.add(sec)
+                await db.flush()
+                sectors_by_code[code] = sec
+            else:
+                sectors_by_code[code].name = sec_data["name"]
+                sectors_by_code[code].is_core_ict = sec_data["is_core_ict"]
+                sectors_by_code[code].display_order = sec_data["display_order"]
+                sectors_by_code[code].is_active = True
+
+        # 3. Users (National Admin & National Statistician)
+        vn_prov = provinces_by_code["VN"]
+        admin_password = os.getenv("SEED_ADMIN_PASSWORD") or "Admin@123"
+        user_password = os.getenv("SEED_USER_PASSWORD") or "Vietnam@123"
+        admin_user = User(
+            email="admin@labkts.vn",
+            hashed_password=hash_password(admin_password),
+            full_name="Quản trị viên Lab KTS (Cả nước)",
+            role=UserRole.LAB_ADMIN,
+            province_id=vn_prov.id,
+            is_active=True,
+        )
+        vn_user = User(
+            email="vietnam@thongke.vn",
+            hashed_password=hash_password(user_password),
+            full_name="Chuyên viên Thống kê Quốc gia",
+            role=UserRole.PROVINCE_USER,
+            province_id=vn_prov.id,
+            is_active=True,
+        )
+        db.add_all([admin_user, vn_user])
+        await db.flush()
+
+        # 4. DTI & Beta for 2025 & 2026
+        for yr in (2025, 2026):
+            db.add(
+                DtiBetaParam(
+                    province_id=vn_prov.id,
+                    year=yr,
+                    dti_value=dataset.dti_vn,
+                    beta_vn_input=dataset.beta_vn,
+                    beta_calculated=dataset.beta_vn,
+                )
+            )
+            for code, dti_val in dataset.dti_by_code.items():
+                db.add(
+                    DtiBetaParam(
+                        province_id=provinces_by_code[code].id,
+                        year=yr,
+                        dti_value=dti_val,
+                        beta_vn_input=None,
+                        beta_calculated=dataset.provincial_betas[code],
+                    )
+                )
+
+        # 5. ICT Spending for VN (2025 & 2026)
+        for yr in (2025, 2026):
+            for code, sec in sectors_by_code.items():
+                rate = dataset.ict_vn_rates.get(code)
+                db.add(
+                    IctSpendingParam(
+                        province_id=vn_prov.id,
+                        sector_id=sec.id,
+                        year=yr,
+                        ict_national_rate=rate,
+                        conversion_factor=Decimal("1"),
+                        ict_province_rate=rate,
+                    )
+                )
+
+        # 6. Macro Inputs for VN (2025 & 2026, Quarterly + Annual)
+        for (core_p_type, yr, qtr), go_map in dataset.go_by_period.items():
+            db_p_type = DbPeriodType(core_p_type.value)
+            va_map = dataset.va_by_period.get((core_p_type, yr, qtr), {})
+            for sec_data in dataset.sectors:
+                code = sec_data["code"]
+                sec = sectors_by_code[code]
+                db.add(
+                    MacroInput(
+                        province_id=vn_prov.id,
+                        sector_id=sec.id,
+                        entry_type=EntryType.SECTOR,
+                        period_type=db_p_type,
+                        year=yr,
+                        quarter=qtr,
+                        go_value=go_map.get(code),
+                        va_value=va_map.get(code),
+                        updated_by=admin_user.id,
+                    )
+                )
+
+            db.add(
+                MacroInput(
+                    province_id=vn_prov.id,
+                    sector_id=None,
+                    entry_type=EntryType.PRODUCT_TAX,
+                    period_type=db_p_type,
+                    year=yr,
+                    quarter=qtr,
+                    go_value=None,
+                    va_value=dataset.tax_by_period.get((core_p_type, yr, qtr), Decimal("0")),
+                    updated_by=admin_user.id,
+                )
+            )
+
+        await db.commit()
+        return True
+
+
+def resolve_excel_path(cli_path: str | None = None) -> Path:
+    if cli_path:
+        return Path(cli_path)
+    env_path = os.getenv("SEED_EXCEL_PATH")
+    if env_path:
+        return Path(env_path)
+    container_default = Path("/app/seed_data.xlsx")
+    if container_default.exists():
+        return container_default
+    app_data_raw = Path("/app/data/raw/0210.KTS Vietnam.xlsx")
+    if app_data_raw.exists():
+        return app_data_raw
+    return REPO_ROOT / "data" / "raw" / "0210.KTS Vietnam.xlsx"
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Seed VN-KTS database from Excel.")
+    parser.add_argument("--excel", default=None, help="Path to source Excel file.")
+    parser.add_argument(
+        "--if-empty",
+        action="store_true",
+        help="Only seed when the provinces table is empty (safe for cloud restarts).",
+    )
+    args = parser.parse_args()
+    default_excel = resolve_excel_path(args.excel)
+    seeded = asyncio.run(seed_database(default_excel, if_empty=args.if_empty))
+    if seeded:
+        print("Seed completed successfully from:", default_excel)
+    else:
+        print("Database already seeded; skipped.")

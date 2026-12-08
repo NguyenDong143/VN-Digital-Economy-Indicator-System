@@ -1,0 +1,91 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-navy-950: #091328;
+  --color-navy-900: #0F172A;
+  --color-navy-800: #1E293B;
+  --color-navy-700: #334155;
+  --color-ptit-50: #FFF1F2;
+  --color-ptit-100: #FFE4E6;
+  --color-ptit-200: #FECDD3;
+  --color-ptit-500: #D93848;
+  --color-ptit-600: #C81E25;
+  --color-ptit-700: #A51820;
+  --color-tckt-50: #EFF6FF;
+  --color-tckt-100: #DBEAFE;
+  --color-tckt-200: #BFDBFE;
+  --color-tckt-400: #60A5FA;
+  --color-tckt-500: #3B82C4;
+  --color-tckt-600: #2563A6;
+  --color-tckt-700: #1D4E89;
+  --color-surface-bg: #F6F8FB;
+  --color-surface-card: #FFFFFF;
+  --color-surface-border: #E6ECF4;
+  --color-surface-muted: #F1F5F9;
+  --font-sans: var(--font-inter), "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-inter), "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+body {
+  background-color: #F6F8FB;
+  color: #0F172A;
+  font-family: var(--font-sans);
+  font-feature-settings: "cv05" 1;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.tabular-nums {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1, "cv05" 1;
+  letter-spacing: 0;
+}
+
+.exec-hero {
+  background: linear-gradient(132deg, #0F1E3D 0%, #172E5A 56%, #291B34 100%);
+}
+
+.auth-bg {
+  background: linear-gradient(125deg, #FFFFFF 0%, #FFFFFF 46%, #EDF5FC 78%, #DAEBFB 100%);
+}
+
+.sb-tinted {
+  background: linear-gradient(180deg, #EAF2FC 0%, #E3EDFA 56%, #F5ECF0 100%);
+  border-right: 1px solid #D5E2F1;
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.7);
+}
+
+.kpi-card {
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease, border-color 200ms ease;
+}
+
+.kpi-card:hover {
+  transform: translateY(-2px);
+  border-color: #CBD5E1;
+  box-shadow: 0 12px 28px -10px rgba(15, 23, 42, 0.09);
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #CBD5E1;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94A3B8;
+}
+
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}

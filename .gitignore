@@ -1,0 +1,34 @@
+# Python & Data Science environments
+.venv/
+**/.venv/
+__pycache__/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# Local SQLite databases & secret env files
+*.db
+*.sqlite
+.env
+apps/api/.env
+apps/web/.env.local
+
+# Node / Next.js
+apps/web/node_modules/
+apps/web/.next/
+apps/web/out/
+
+# Generated processed outputs & reports (keep .gitkeep & README)
+data/interim/*
+!data/interim/.gitkeep
+data/processed/*.csv
+data/processed/*.parquet
+reports/*.csv
+reports/*.html
+.ipynb_checkpoints/
+
+# Local AI tooling & Word report drafts
+.agents/
+.cursor/
+*.docx

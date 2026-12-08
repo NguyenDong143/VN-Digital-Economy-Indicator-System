@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=65.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kts-core"
+version = "1.0.0"
+description = "Core Gross Output Digital Economy (VN-KTS) calculation engine and Excel dataset loader"
+requires-python = ">=3.11"
+dependencies = [
+    "openpyxl>=3.1.5,<4.0.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

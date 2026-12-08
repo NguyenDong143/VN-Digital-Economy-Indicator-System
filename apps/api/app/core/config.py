@@ -1,0 +1,66 @@
+from pathlib import Path
+from typing import Any
+from pydantic import field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+BASE_DIR = Path(__file__).resolve().parents[2]
+DEFAULT_INSECURE_JWT_SECRETS = {
+    "vn-kts-dev-secret-change-in-production-2026",
+    "change-me-in-production-secret",
+}
+
+
+class Settings(BaseSettings):
+    APP_NAME: str = "VN-Digital-Output System (VN-KTS)"
+    API_V1_PREFIX: str = "/api/v1"
+    ENVIRONMENT: str = "development"
+    AUTO_CREATE_TABLES: bool = True
+    DATABASE_URL: str = f"sqlite+aiosqlite:///{(BASE_DIR / 'vn_kts.db').as_posix()}"
+    JWT_SECRET_KEY: str = "vn-kts-dev-secret-change-in-production-2026"
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 120
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    FORECAST_START_YEAR: int = 2026
+    FORECAST_START_QUARTER: int = 3
+    CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+    model_config = SettingsConfigDict(
+        env_file=str(BASE_DIR / ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def normalize_database_url(cls, value: Any) -> Any:
+        if not isinstance(value, str):
+            return value
+        url = value.strip()
+        if url.startswith("postgres://"):
+            return "postgresql+asyncpg://" + url[len("postgres://"):]
+        if url.startswith("postgresql://"):
+            return "postgresql+asyncpg://" + url[len("postgresql://"):]
+        return url
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def parse_cors_origins(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            stripped = value.strip()
+            if not stripped:
+                return []
+            if not stripped.startswith("["):
+                return [item.strip() for item in stripped.split(",") if item.strip()]
+        return value
+
+    @model_validator(mode="after")
+    def validate_production_secret(self) -> "Settings":
+        if self.ENVIRONMENT.lower() == "production" and (
+            not self.JWT_SECRET_KEY or self.JWT_SECRET_KEY in DEFAULT_INSECURE_JWT_SECRETS
+        ):
+            raise ValueError("JWT_SECRET_KEY phải được cấu hình bảo mật khi ENVIRONMENT=production.")
+        return self
+
+
+settings = Settings()
