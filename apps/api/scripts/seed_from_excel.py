@@ -14,7 +14,7 @@ for p in (str(API_DIR), str(KTS_CORE_SRC)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from app.core.security import hash_password
+from app.core.security import hash_password, verify_password
 from app.db.models import (
     Base,
     DtiBetaParam,
@@ -39,6 +39,16 @@ async def seed_database(excel_path: Path, if_empty: bool = False) -> bool:
         async with AsyncSessionLocal() as check_db:
             existing_prov = (await check_db.execute(select(Province.id).limit(1))).scalar_one_or_none()
             if existing_prov is not None:
+                updated = False
+                for email, env_var in (("admin@labkts.vn", "SEED_ADMIN_PASSWORD"), ("vietnam@thongke.vn", "SEED_USER_PASSWORD")):
+                    raw_pw = os.getenv(env_var)
+                    if raw_pw:
+                        usr = (await check_db.execute(select(User).where(User.email == email))).scalar_one_or_none()
+                        if usr is not None and not verify_password(raw_pw, usr.hashed_password):
+                            usr.hashed_password = hash_password(raw_pw)
+                            updated = True
+                if updated:
+                    await check_db.commit()
                 return False
 
     dataset = load_kts_excel_dataset(excel_path)
