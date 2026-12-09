@@ -1,6 +1,6 @@
 # VN-Digital-Output System (VN-KTS) — Data Science Monorepo
 
-Hệ thống **Tính toán, Pipeline Dữ liệu, Quản trị Tham số & Dashboard Phân tích Sản lượng Kinh tế số Việt Nam theo Quý** (Gross Output — **GO KTS**), phát triển cho mô hình đo lường Kinh tế số Quốc gia **PTIT – Khoa Tài chính Kế toán (TCKT)**, đối chiếu trực tiếp với bộ số liệu chuẩn [`data/raw/0210.KTS Vietnam.xlsx`](data/raw/0210.KTS%20Vietnam.xlsx).
+Hệ thống **Tính toán, Pipeline Dữ liệu, Quản trị Tham số & Dashboard Phân tích Sản lượng Kinh tế số Việt Nam theo Quý** (Gross Output — **GO KTS**), phát triển cho mô hình đo lường Kinh tế số Quốc gia **PTIT – Khoa Tài chính Kế toán (TCKT)**, đối chiếu trực tiếp với bộ số liệu chuẩn `data/raw/0210.KTS Vietnam.xlsx` *(lưu cục bộ, không đẩy lên Git)*.
 
 > **Nguyên tắc dữ liệu & kiến trúc:** Lõi tính toán [`KtsCalculationEngine`](packages/kts-core/src/kts_core/engine.py) và bộ đọc dữ liệu Excel [`load_kts_excel_dataset`](packages/kts-core/src/kts_core/dataset.py) được tách thành package dùng chung **`packages/kts-core` (`kts_core`)** cho cả Backend API (`apps/api`), Data Pipelines (`pipelines/`) và Jupyter Notebooks (`notebooks/`), bảo đảm 1 nguồn chân lý công thức duy nhất (**Single Source of Truth**).
 
@@ -45,8 +45,9 @@ VN-Digital-Economy-Indicator-System/
 ├── pyproject.toml                   # Cấu hình Monorepo Python & pytest testpaths (packages/kts-core + apps/api)
 ├── docker-compose.yml               # Điều phối 3 container: db (PostgreSQL 16), backend (apps/api), frontend (apps/web)
 ├── .dockerignore                    # Loại trừ node_modules, .next, .venv, *.db khi build Docker
-├── .gitignore                       # Quy tắc Git cho Python, Next.js, dữ liệu processed/interim & reports sinh tự động
-├── DESIGN.md                        # Đặc tả Design System (Executive Dark Hero, bảng màu PTIT–TCKT, font Inter)
+├── .gitignore                       # Quy tắc Git cho Python, Next.js, các file dữ liệu trong data/ & reports sinh tự động
+├── render.yaml                      # Cấu hình Blueprint triển khai Backend + PostgreSQL 16 lên Render
+├── railway.toml                     # Cấu hình triển khai Backend Docker lên Railway
 ├── README.md                        # Tài liệu kiến trúc & hướng dẫn vận hành dự án
 │
 ├── packages/                        # Thư viện dùng chung giữa Data Science, Pipelines và API
@@ -59,15 +60,11 @@ VN-Digital-Economy-Indicator-System/
 │       └── tests/
 │           └── test_kts_engine.py   # Unit test quy tắc kỳ trễ & kiểm tra khớp 100% Excel 2026
 │
-├── data/                            # Phân tầng dữ liệu chuẩn Data Science
+├── data/                            # Phân tầng dữ liệu chuẩn Data Science (các file dữ liệu đều được .gitignore)
 │   ├── README.md                    # Data dictionary & quy ước các tầng dữ liệu
-│   ├── raw/
-│   │   └── 0210.KTS Vietnam.xlsx    # Dữ liệu gốc bất biến 2025–2026 (GO HH, VA HH, GO KTS, DTI và Beta)
+│   ├── raw/                         # Chứa file dữ liệu gốc cục bộ: 0210.KTS Vietnam.xlsx (không đẩy lên Git)
 │   ├── interim/                     # Dữ liệu trung gian trong quá trình tiền xử lý
-│   └── processed/                   # Bảng chuẩn hóa CSV sinh bởi pipelines/etl_seed.py
-│       ├── vn_kts_macro_inputs.csv
-│       ├── vn_kts_dti_beta.csv
-│       └── vn_kts_sector_metrics_2026.csv
+│   └── processed/                   # Bảng chuẩn hóa CSV sinh cục bộ bởi pipelines/etl_seed.py
 │
 ├── notebooks/                       # Jupyter Notebooks phân tích & kiểm chứng mô hình
 │   ├── README.md
@@ -153,6 +150,8 @@ Quản lý qua SQLAlchemy ORM (`apps/api/app/db/models.py`) và Alembic (`0001_i
 ## 6. Hướng dẫn Cài đặt & Vận hành
 
 ### Cách 1: Chạy với Docker Compose (PostgreSQL 16 — Khuyên dùng)
+
+> **Lưu ý dữ liệu:** Thư mục `data/` được loại trừ khỏi Git (`.gitignore`). Trước khi chạy seed hoặc pipeline lần đầu ở máy mới, hãy đặt file nguồn `0210.KTS Vietnam.xlsx` vào `data/raw/` (hoặc cấu hình biến môi trường `SEED_EXCEL_PATH`).
 
 ```bash
 # 1. Build và khởi động PostgreSQL 16, Backend (apps/api) và Frontend (apps/web)

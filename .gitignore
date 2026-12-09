@@ -19,11 +19,13 @@ apps/web/node_modules/
 apps/web/.next/
 apps/web/out/
 
-# Generated processed outputs & reports (keep .gitkeep & README)
+# Data files (keep folder .gitkeep & data/README.md)
+data/raw/*
+!data/raw/.gitkeep
 data/interim/*
 !data/interim/.gitkeep
-data/processed/*.csv
-data/processed/*.parquet
+data/processed/*
+!data/processed/.gitkeep
 reports/*.csv
 reports/*.html
 .ipynb_checkpoints/
