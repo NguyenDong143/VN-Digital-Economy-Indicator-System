@@ -31,7 +31,7 @@ export function FormattedNumberInput({
   const handleFocus = () => {
     setIsFocused(true);
     setHasEdited(false);
-    setDraft(stripTrailingDecimalZeros(value));
+    setDraft(stripTrailingDecimalZeros(value).replace(".", ","));
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
