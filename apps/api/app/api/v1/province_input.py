@@ -1,14 +1,18 @@
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import assert_province_write_access, get_current_user
-from app.db.models import EntryType, MacroInput, PeriodType, Province, Sector, User
+from app.db.models import EntryType, MacroInput, PeriodType, Province, Sector, User, utcnow
 from app.db.session import get_db
 from app.schemas.inputs import (
+    AutoForecastResponse,
     ExcelImportPreviewResponse,
+    ForecastQuarterPreview,
     ProvinceInputResponse,
     ProvinceInputUpdateRequest,
     SectorInputRow,
@@ -52,12 +56,14 @@ async def _build_input_response(
     effective_quarter = 0 if period_type == PeriodType.YEAR else quarter
     rows = (
         await db.execute(
-            select(MacroInput).where(
+            select(MacroInput)
+            .where(
                 MacroInput.province_id == province.id,
                 MacroInput.period_type == period_type,
                 MacroInput.year == year,
                 MacroInput.quarter == effective_quarter,
             )
+            .execution_options(populate_existing=True)
         )
     ).scalars().all()
 
@@ -135,66 +141,204 @@ async def _upsert_macro_inputs(
     sector_values: dict[str, tuple[Decimal | None, Decimal | None]],
     product_tax: Decimal | None,
     user_id: int,
+    commit: bool = True,
 ) -> None:
     effective_quarter = 0 if period_type == PeriodType.YEAR else quarter
     sector_by_code = {s.code: s for s in sectors}
+    now_ts = utcnow()
 
-    existing_rows = (
-        await db.execute(
-            select(MacroInput).where(
-                MacroInput.province_id == province.id,
-                MacroInput.period_type == period_type,
-                MacroInput.year == year,
-                MacroInput.quarter == effective_quarter,
+    conn = await db.connection()
+    dialect_name = conn.dialect.name
+    insert_fn = pg_insert if dialect_name == "postgresql" else sqlite_insert if dialect_name == "sqlite" else None
+
+    if insert_fn is not None:
+        for code, (go_val, va_val) in sector_values.items():
+            sec = sector_by_code.get(code)
+            if sec is None:
+                continue
+            stmt = (
+                insert_fn(MacroInput)
+                .values(
+                    province_id=province.id,
+                    sector_id=sec.id,
+                    entry_type=EntryType.SECTOR,
+                    period_type=period_type,
+                    year=year,
+                    quarter=effective_quarter,
+                    go_value=go_val,
+                    va_value=va_val,
+                    updated_by=user_id,
+                    updated_at=now_ts,
+                )
+                .on_conflict_do_update(
+                    index_elements=["province_id", "sector_id", "entry_type", "period_type", "year", "quarter"],
+                    set_={
+                        "go_value": go_val,
+                        "va_value": va_val,
+                        "updated_by": user_id,
+                        "updated_at": now_ts,
+                    },
+                )
+            )
+            await db.execute(stmt)
+
+        tax_stmt = (
+            insert_fn(MacroInput)
+            .values(
+                province_id=province.id,
+                sector_id=None,
+                entry_type=EntryType.PRODUCT_TAX,
+                period_type=period_type,
+                year=year,
+                quarter=effective_quarter,
+                go_value=None,
+                va_value=product_tax,
+                updated_by=user_id,
+                updated_at=now_ts,
+            )
+            .on_conflict_do_update(
+                index_elements=["province_id", "period_type", "year", "quarter"],
+                index_where=text("entry_type = 'PRODUCT_TAX' AND sector_id IS NULL"),
+                set_={
+                    "go_value": None,
+                    "va_value": product_tax,
+                    "updated_by": user_id,
+                    "updated_at": now_ts,
+                },
             )
         )
-    ).scalars().all()
-    existing_by_sector_id = {r.sector_id: r for r in existing_rows if r.entry_type == EntryType.SECTOR}
-    existing_tax = next((r for r in existing_rows if r.entry_type == EntryType.PRODUCT_TAX), None)
+        await db.execute(tax_stmt)
+    else:
+        existing_rows = (
+            await db.execute(
+                select(MacroInput).where(
+                    MacroInput.province_id == province.id,
+                    MacroInput.period_type == period_type,
+                    MacroInput.year == year,
+                    MacroInput.quarter == effective_quarter,
+                )
+            )
+        ).scalars().all()
+        existing_by_sector_id = {r.sector_id: r for r in existing_rows if r.entry_type == EntryType.SECTOR}
+        existing_tax = next((r for r in existing_rows if r.entry_type == EntryType.PRODUCT_TAX), None)
 
-    for code, (go_val, va_val) in sector_values.items():
-        sec = sector_by_code.get(code)
-        if sec is None:
-            continue
-        row = existing_by_sector_id.get(sec.id)
-        if row is None:
-            row = MacroInput(
+        for code, (go_val, va_val) in sector_values.items():
+            sec = sector_by_code.get(code)
+            if sec is None:
+                continue
+            row = existing_by_sector_id.get(sec.id)
+            if row is None:
+                row = MacroInput(
+                    province_id=province.id,
+                    sector_id=sec.id,
+                    entry_type=EntryType.SECTOR,
+                    period_type=period_type,
+                    year=year,
+                    quarter=effective_quarter,
+                )
+                db.add(row)
+            row.go_value = go_val
+            row.va_value = va_val
+            row.updated_by = user_id
+
+        if existing_tax is None:
+            existing_tax = MacroInput(
                 province_id=province.id,
-                sector_id=sec.id,
-                entry_type=EntryType.SECTOR,
+                sector_id=None,
+                entry_type=EntryType.PRODUCT_TAX,
                 period_type=period_type,
                 year=year,
                 quarter=effective_quarter,
             )
-            db.add(row)
-        row.go_value = go_val
-        row.va_value = va_val
-        row.updated_by = user_id
+            db.add(existing_tax)
+        existing_tax.go_value = None
+        existing_tax.va_value = product_tax
+        existing_tax.updated_by = user_id
 
-    if existing_tax is None:
-        existing_tax = MacroInput(
-            province_id=province.id,
-            sector_id=None,
-            entry_type=EntryType.PRODUCT_TAX,
-            period_type=period_type,
-            year=year,
-            quarter=effective_quarter,
+    if commit:
+        await db.commit()
+    else:
+        await db.flush()
+
+
+def _merge_forecast_quarter(
+    quarter: int,
+    sectors: list[Sector],
+    existing_map: dict[str, tuple[Decimal | None, Decimal | None]],
+    forecast_map: dict[str, tuple[Decimal | None, Decimal | None]],
+    existing_tax: Decimal | None,
+    forecast_tax: Decimal | None,
+    overwrite_existing: bool,
+) -> tuple[dict[str, tuple[Decimal | None, Decimal | None]], Decimal | None, ForecastQuarterPreview]:
+    merged_values: dict[str, tuple[Decimal | None, Decimal | None]] = {}
+    preview_rows: list[SectorInputRow] = []
+    total_go = Decimal("0")
+    total_sector_va = Decimal("0")
+    existing_filled_cells = 0
+    cells_to_fill = 0
+    cells_to_overwrite = 0
+    preserved_cells = 0
+
+    def resolve_cell(curr_val: Decimal | None, fc_val: Decimal | None) -> Decimal | None:
+        nonlocal existing_filled_cells, cells_to_fill, cells_to_overwrite, preserved_cells
+        if curr_val is not None:
+            existing_filled_cells += 1
+            if overwrite_existing and fc_val is not None:
+                cells_to_overwrite += 1
+                return fc_val
+            preserved_cells += 1
+            return curr_val
+        if fc_val is not None:
+            cells_to_fill += 1
+        return fc_val
+
+    for sec in sectors:
+        c = sec.code
+        curr_go, curr_va = existing_map.get(c, (None, None))
+        fc_go, fc_va = forecast_map.get(c, (None, None))
+        final_go = resolve_cell(curr_go, fc_go)
+        final_va = resolve_cell(curr_va, fc_va)
+        merged_values[c] = (final_go, final_va)
+        if final_go is not None:
+            total_go += final_go
+        if final_va is not None:
+            total_sector_va += final_va
+        preview_rows.append(
+            SectorInputRow(
+                sector_code=sec.code,
+                sector_name=sec.name,
+                is_core_ict=sec.is_core_ict,
+                go_value=final_go,
+                va_value=final_va,
+            )
         )
-        db.add(existing_tax)
-    existing_tax.go_value = None
-    existing_tax.va_value = product_tax
-    existing_tax.updated_by = user_id
 
-    await db.commit()
+    final_tax = resolve_cell(existing_tax, forecast_tax)
+    grdp_total = total_sector_va + (final_tax or Decimal("0"))
+    preview = ForecastQuarterPreview(
+        quarter=quarter,
+        sectors=preview_rows,
+        product_tax=final_tax,
+        total_go=total_go,
+        total_sector_va=total_sector_va,
+        grdp_total=grdp_total,
+        existing_filled_cells=existing_filled_cells,
+        cells_to_fill=cells_to_fill,
+        cells_to_overwrite=cells_to_overwrite,
+        preserved_cells=preserved_cells,
+    )
+    return merged_values, final_tax, preview
 
 
-@router.post("/{province_code}/auto-forecast")
+@router.post("/{province_code}/auto-forecast", response_model=AutoForecastResponse)
 async def auto_forecast_q3_q4(
     province_code: str,
     year: int = Query(default=2026, ge=2001, le=2100),
+    commit: bool = Query(default=True),
+    overwrite_existing: bool = Query(default=False),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-) -> dict[str, str]:
+) -> AutoForecastResponse:
     """Dự phóng Q3 & Q4 dựa trên hệ số tăng trưởng 6 tháng đầu năm (Q1+Q2) so với năm trước."""
     prov = await _get_province_or_404(db, province_code)
     assert_province_write_access(current_user, prov.code)
@@ -212,11 +356,11 @@ async def auto_forecast_q3_q4(
     def to_map(resp: ProvinceInputResponse) -> dict[str, tuple[Decimal | None, Decimal | None]]:
         return {r.sector_code: (r.go_value, r.va_value) for r in resp.sectors}
 
-    m_c1, m_c2 = to_map(q_curr_1), to_map(q_curr_2)
+    m_c1, m_c2, m_c3, m_c4 = to_map(q_curr_1), to_map(q_curr_2), to_map(q_curr_3), to_map(q_curr_4)
     m_p1, m_p2, m_p3, m_p4 = to_map(q_prev_1), to_map(q_prev_2), to_map(q_prev_3), to_map(q_prev_4)
 
-    q3_values: dict[str, tuple[Decimal | None, Decimal | None]] = {}
-    q4_values: dict[str, tuple[Decimal | None, Decimal | None]] = {}
+    q3_forecast: dict[str, tuple[Decimal | None, Decimal | None]] = {}
+    q4_forecast: dict[str, tuple[Decimal | None, Decimal | None]] = {}
     curr_va_h1 = Decimal("0")
     prev_va_h1 = Decimal("0")
     for sec in sectors:
@@ -230,30 +374,59 @@ async def auto_forecast_q3_q4(
 
         p3_go, p3_va = m_p3[c]
         p4_go, p4_va = m_p4[c]
-        q3_values[c] = (
+        q3_forecast[c] = (
             (p3_go * f_go).quantize(Decimal("0.01")) if p3_go is not None else None,
             (p3_va * f_va).quantize(Decimal("0.01")) if p3_va is not None else None,
         )
-        q4_values[c] = (
+        q4_forecast[c] = (
             (p4_go * f_go).quantize(Decimal("0.01")) if p4_go is not None else None,
             (p4_va * f_va).quantize(Decimal("0.01")) if p4_va is not None else None,
         )
 
     f_va_total = (curr_va_h1 / prev_va_h1) if prev_va_h1 > 0 else Decimal("1")
+    fc_q3_tax = (q_prev_3.product_tax * f_va_total).quantize(Decimal("0.01")) if q_prev_3.product_tax is not None else Decimal("0")
+    fc_q4_tax = (q_prev_4.product_tax * f_va_total).quantize(Decimal("0.01")) if q_prev_4.product_tax is not None else Decimal("0")
 
-    def resolve_forecast_tax(curr_tax: Decimal | None, prev_tax: Decimal | None) -> Decimal:
-        if curr_tax is not None:
-            return curr_tax
-        if prev_tax is not None:
-            return (prev_tax * f_va_total).quantize(Decimal("0.01"))
-        return Decimal("0")
+    q3_values, q3_tax, q3_preview = _merge_forecast_quarter(
+        quarter=3,
+        sectors=sectors,
+        existing_map=m_c3,
+        forecast_map=q3_forecast,
+        existing_tax=q_curr_3.product_tax,
+        forecast_tax=fc_q3_tax,
+        overwrite_existing=overwrite_existing,
+    )
+    q4_values, q4_tax, q4_preview = _merge_forecast_quarter(
+        quarter=4,
+        sectors=sectors,
+        existing_map=m_c4,
+        forecast_map=q4_forecast,
+        existing_tax=q_curr_4.product_tax,
+        forecast_tax=fc_q4_tax,
+        overwrite_existing=overwrite_existing,
+    )
 
-    q3_tax = resolve_forecast_tax(q_curr_3.product_tax, q_prev_3.product_tax)
-    q4_tax = resolve_forecast_tax(q_curr_4.product_tax, q_prev_4.product_tax)
+    if commit:
+        await _upsert_macro_inputs(
+            db, prov, sectors, PeriodType.QUARTER, year, 3, q3_values, q3_tax, current_user.id, commit=False
+        )
+        await _upsert_macro_inputs(
+            db, prov, sectors, PeriodType.QUARTER, year, 4, q4_values, q4_tax, current_user.id, commit=False
+        )
+        await db.commit()
+        message = f"Đã lưu dự phóng Q3 & Q4/{year} trong cùng một giao dịch."
+    else:
+        message = f"Bản xem trước dự phóng Q3 & Q4/{year} (chưa lưu vào hệ thống)."
 
-    await _upsert_macro_inputs(db, prov, sectors, PeriodType.QUARTER, year, 3, q3_values, q3_tax, current_user.id)
-    await _upsert_macro_inputs(db, prov, sectors, PeriodType.QUARTER, year, 4, q4_values, q4_tax, current_user.id)
-    return {"status": "ok", "message": f"Đã tự động tính dự phóng Q3 & Q4/{year}."}
+    return AutoForecastResponse(
+        status="ok",
+        message=message,
+        year=year,
+        committed=commit,
+        overwrite_existing=overwrite_existing,
+        q3=q3_preview,
+        q4=q4_preview,
+    )
 
 
 @router.get("/template.xlsx")
@@ -322,12 +495,62 @@ async def update_province_inputs(
         raise HTTPException(status_code=400, detail="quarter phải từ 1 đến 4.")
 
     sectors = await _get_active_sectors(db)
-    sector_values = {item.sector_code.upper(): (item.go_value, item.va_value) for item in payload.sectors}
-    total_sector_va = sum((va or Decimal("0")) for _, va in sector_values.values())
+    sector_by_code = {s.code: s for s in sectors}
+    effective_quarter = 0 if payload.period_type == PeriodType.YEAR else payload.quarter
+
+    sector_values: dict[str, tuple[Decimal | None, Decimal | None]] = {}
+    invalid_codes: list[str] = []
+    duplicate_codes: list[str] = []
+    for item in payload.sectors:
+        code = item.sector_code.strip().upper()
+        if code not in sector_by_code:
+            invalid_codes.append(item.sector_code)
+            continue
+        if code in sector_values:
+            duplicate_codes.append(code)
+            continue
+        sector_values[code] = (item.go_value, item.va_value)
+
+    if invalid_codes:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Mã ngành không hợp lệ hoặc không hoạt động: {', '.join(sorted(set(invalid_codes)))}.",
+        )
+    if duplicate_codes:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Trùng lặp mã ngành trong yêu cầu: {', '.join(sorted(set(duplicate_codes)))}.",
+        )
 
     if payload.tax_input_mode == TaxInputMode.TARGET_GRDP:
         if payload.grdp_target is None:
             raise HTTPException(status_code=400, detail="Vui lòng nhập Tổng GRDP khi chọn chế độ tính ngược Thuế sản phẩm.")
+
+        existing_sector_rows = (
+            await db.execute(
+                select(MacroInput).where(
+                    MacroInput.province_id == prov.id,
+                    MacroInput.period_type == payload.period_type,
+                    MacroInput.year == payload.year,
+                    MacroInput.quarter == effective_quarter,
+                    MacroInput.entry_type == EntryType.SECTOR,
+                )
+            )
+        ).scalars().all()
+        existing_va_by_sid = {
+            r.sector_id: Decimal(r.va_value) if r.va_value is not None else Decimal("0")
+            for r in existing_sector_rows
+            if r.sector_id is not None
+        }
+
+        total_sector_va = Decimal("0")
+        for sec in sectors:
+            if sec.code in sector_values:
+                va_val = sector_values[sec.code][1]
+                total_sector_va += va_val if va_val is not None else Decimal("0")
+            else:
+                total_sector_va += existing_va_by_sid.get(sec.id, Decimal("0"))
+
         computed_tax = payload.grdp_target - total_sector_va
         if computed_tax < 0:
             raise HTTPException(
@@ -344,12 +567,12 @@ async def update_province_inputs(
         sectors=sectors,
         period_type=payload.period_type,
         year=payload.year,
-        quarter=payload.quarter,
+        quarter=effective_quarter,
         sector_values=sector_values,
         product_tax=product_tax,
         user_id=current_user.id,
     )
-    return await _build_input_response(db, prov, sectors, payload.period_type, payload.year, payload.quarter)
+    return await _build_input_response(db, prov, sectors, payload.period_type, payload.year, effective_quarter)
 
 
 @router.post("/{province_code}/import", response_model=ExcelImportPreviewResponse)

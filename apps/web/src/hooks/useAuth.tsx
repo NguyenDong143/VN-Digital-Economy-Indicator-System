@@ -58,8 +58,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = useCallback(
     async (email: string, password: string) => {
+      clearAuthSession();
       invalidateDashboardCache();
-      const res = await apiClient.post<TokenResponse>("/auth/login", { email, password });
+      const res = await apiClient.post<TokenResponse>("/auth/login", {
+        email: email.trim().toLowerCase(),
+        password,
+      });
       storeAuthSession(res.data.access_token, res.data.refresh_token, res.data.user);
       setUser(res.data.user);
       router.push("/dashboard");
@@ -69,10 +73,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const register = useCallback(
     async (fullName: string, email: string, password: string) => {
+      clearAuthSession();
       invalidateDashboardCache();
       const res = await apiClient.post<TokenResponse>("/auth/register", {
-        full_name: fullName,
-        email,
+        full_name: fullName.trim(),
+        email: email.trim().toLowerCase(),
         password,
       });
       storeAuthSession(res.data.access_token, res.data.refresh_token, res.data.user);

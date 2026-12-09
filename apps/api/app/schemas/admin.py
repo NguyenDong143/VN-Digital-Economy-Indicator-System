@@ -1,5 +1,7 @@
 from decimal import Decimal
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
+
+from app.db.models import UserRole
 
 
 class DtiProvinceRow(BaseModel):
@@ -74,4 +76,32 @@ class SectorUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=255)
     is_core_ict: bool | None = None
     display_order: int | None = None
+    is_active: bool | None = None
+
+
+class AdminProvinceOption(BaseModel):
+    code: str
+    name: str
+    is_national: bool
+
+
+class AdminUserOut(BaseModel):
+    id: int
+    email: EmailStr
+    full_name: str
+    role: UserRole
+    province_code: str | None = None
+    province_name: str | None = None
+    is_active: bool
+
+
+class AdminUsersListResponse(BaseModel):
+    users: list[AdminUserOut]
+    provinces: list[AdminProvinceOption]
+
+
+class AdminUserUpdateRequest(BaseModel):
+    role: UserRole | None = None
+    province_code: str | None = None
+    clear_province: bool = False
     is_active: bool | None = None

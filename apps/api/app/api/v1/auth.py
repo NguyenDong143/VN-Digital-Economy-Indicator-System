@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -11,7 +11,7 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
-from app.db.models import Province, User, UserRole
+from app.db.models import User, UserRole
 from app.db.session import get_db
 from app.schemas.auth import LoginRequest, RefreshRequest, RegisterRequest, TokenResponse, UserOut
 
@@ -31,7 +31,12 @@ def _to_user_out(user: User) -> UserOut:
 
 @router.post("/login", response_model=TokenResponse)
 async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)) -> TokenResponse:
-    stmt = select(User).options(selectinload(User.province)).where(User.email == payload.email)
+    normalized_email = str(payload.email).strip().lower()
+    stmt = (
+        select(User)
+        .options(selectinload(User.province))
+        .where(func.lower(User.email) == normalized_email)
+    )
     user = (await db.execute(stmt)).scalar_one_or_none()
     if user is None or not user.is_active or not verify_password(payload.password, user.hashed_password):
         raise HTTPException(
@@ -49,20 +54,22 @@ async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)) -> To
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 async def register(payload: RegisterRequest, db: AsyncSession = Depends(get_db)) -> TokenResponse:
-    existing = (await db.execute(select(User).where(User.email == payload.email))).scalar_one_or_none()
+    normalized_email = str(payload.email).strip().lower()
+    existing = (
+        await db.execute(select(User).where(func.lower(User.email) == normalized_email))
+    ).scalar_one_or_none()
     if existing is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Email này đã tồn tại trong hệ thống.",
         )
 
-    vn_prov = (await db.execute(select(Province).where(Province.code == "VN"))).scalar_one_or_none()
     user = User(
-        email=payload.email,
+        email=normalized_email,
         hashed_password=hash_password(payload.password),
         full_name=payload.full_name.strip(),
         role=UserRole.PROVINCE_USER,
-        province_id=vn_prov.id if vn_prov else None,
+        province_id=None,
         is_active=True,
     )
     db.add(user)
@@ -83,8 +90,12 @@ async def refresh_token(payload: RefreshRequest, db: AsyncSession = Depends(get_
     decoded = decode_token(payload.refresh_token)
     if decoded.get("type") != "refresh":
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token không hợp lệ.")
-    email = decoded.get("sub")
-    stmt = select(User).options(selectinload(User.province)).where(User.email == email, User.is_active.is_(True))
+    email = str(decoded.get("sub") or "").strip().lower()
+    stmt = (
+        select(User)
+        .options(selectinload(User.province))
+        .where(func.lower(User.email) == email, User.is_active.is_(True))
+    )
     user = (await db.execute(stmt)).scalar_one_or_none()
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Tài khoản không tồn tại.")

@@ -199,3 +199,47 @@ export interface SectorOut {
   display_order: number;
   is_active: boolean;
 }
+
+export interface ForecastQuarterPreview {
+  quarter: number;
+  sectors: SectorInputRow[];
+  product_tax: string | null;
+  total_go: string;
+  total_sector_va: string;
+  grdp_total: string;
+  existing_filled_cells: number;
+  cells_to_fill: number;
+  cells_to_overwrite: number;
+  preserved_cells: number;
+}
+
+export interface AutoForecastResponse {
+  status: string;
+  message: string;
+  year: number;
+  committed: boolean;
+  overwrite_existing: boolean;
+  q3: ForecastQuarterPreview;
+  q4: ForecastQuarterPreview;
+}
+
+export interface AdminProvinceOption {
+  code: string;
+  name: string;
+  is_national: boolean;
+}
+
+export interface AdminUser {
+  id: number;
+  email: string;
+  full_name: string;
+  role: UserRole;
+  province_code: string | null;
+  province_name: string | null;
+  is_active: boolean;
+}
+
+export interface AdminUsersListResponse {
+  users: AdminUser[];
+  provinces: AdminProvinceOption[];
+}

@@ -5,7 +5,7 @@ import bcrypt
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -21,7 +21,12 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
+    if not plain_password or not hashed_password:
+        return False
+    try:
+        return bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
+    except ValueError:
+        return False
 
 
 def create_token(subject: str, role: str, province_code: str | None, token_type: str, expires_delta: timedelta) -> str:
@@ -75,11 +80,15 @@ async def get_current_user(
     payload = decode_token(token)
     if payload.get("type") != "access":
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid access token type.")
-    email = payload.get("sub")
+    email = str(payload.get("sub") or "").strip().lower()
     if not email:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing subject in token.")
 
-    stmt = select(User).options(selectinload(User.province)).where(User.email == email, User.is_active.is_(True))
+    stmt = (
+        select(User)
+        .options(selectinload(User.province))
+        .where(func.lower(User.email) == email, User.is_active.is_(True))
+    )
     user = (await db.execute(stmt)).scalar_one_or_none()
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Tài khoản không tồn tại hoặc bị khóa.")
@@ -102,6 +111,11 @@ def assert_province_write_access(user: User, province_code: str) -> None:
     if user.role == UserRole.LAB_ADMIN:
         return
     user_province_code = user.province.code if user.province else None
+    if user_province_code is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Tài khoản chưa được Lab KTS phê duyệt gán đơn vị nhập liệu.",
+        )
     if user_province_code != province_code:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

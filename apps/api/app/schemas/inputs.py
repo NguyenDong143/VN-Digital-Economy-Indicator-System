@@ -63,3 +63,26 @@ class ExcelImportPreviewResponse(BaseModel):
     grdp_total: Decimal
     errors: list[str] = []
     warnings: list[str] = []
+
+
+class ForecastQuarterPreview(BaseModel):
+    quarter: int
+    sectors: list[SectorInputRow]
+    product_tax: Decimal | None = None
+    total_go: Decimal
+    total_sector_va: Decimal
+    grdp_total: Decimal
+    existing_filled_cells: int
+    cells_to_fill: int
+    cells_to_overwrite: int
+    preserved_cells: int
+
+
+class AutoForecastResponse(BaseModel):
+    status: str
+    message: str
+    year: int
+    committed: bool
+    overwrite_existing: bool
+    q3: ForecastQuarterPreview
+    q4: ForecastQuarterPreview

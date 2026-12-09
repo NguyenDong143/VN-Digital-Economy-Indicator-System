@@ -13,6 +13,7 @@ import {
   SlidersHorizontal,
   Table2,
   TrendingUp,
+  Users,
   X,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
@@ -33,6 +34,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/macro", label: "Kinh tế Vĩ mô", group: "Phân tích & Báo cáo", icon: TrendingUp },
   { href: "/data-entry", label: "Nhập liệu GO & VA", group: "Quản trị & Dữ liệu", icon: Table2 },
   { href: "/admin/params", label: "Tham số Beta & ICT", group: "Quản trị & Dữ liệu", icon: SlidersHorizontal, adminOnly: true },
+  { href: "/admin/users", label: "Phê duyệt Tài khoản", group: "Quản trị & Dữ liệu", icon: Users, adminOnly: true },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -57,7 +59,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const matchesNavItem = (item: NavItem) =>
     pathname === item.href ||
     pathname.startsWith(`${item.href}/`) ||
-    (item.href === "/admin/params" && pathname.startsWith("/admin/"));
+    (item.href === "/admin/params" &&
+      pathname.startsWith("/admin/") &&
+      !pathname.startsWith("/admin/users"));
   const currentItem = NAV_ITEMS.find(matchesNavItem) || NAV_ITEMS[0];
 
   const initials = (user?.full_name || "VN")

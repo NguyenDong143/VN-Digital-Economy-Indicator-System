@@ -39,13 +39,48 @@ async def seed_database(excel_path: Path, if_empty: bool = False) -> bool:
         async with AsyncSessionLocal() as check_db:
             existing_prov = (await check_db.execute(select(Province.id).limit(1))).scalar_one_or_none()
             if existing_prov is not None:
+                vn_prov = (await check_db.execute(select(Province).where(Province.code == "VN"))).scalar_one_or_none()
                 updated = False
-                for email, env_var in (("admin@labkts.vn", "SEED_ADMIN_PASSWORD"), ("vietnam@thongke.vn", "SEED_USER_PASSWORD")):
-                    raw_pw = os.getenv(env_var)
-                    if raw_pw:
-                        usr = (await check_db.execute(select(User).where(User.email == email))).scalar_one_or_none()
-                        if usr is not None and not verify_password(raw_pw, usr.hashed_password):
-                            usr.hashed_password = hash_password(raw_pw)
+                seeded_accounts = (
+                    (
+                        "admin@labkts.vn",
+                        "SEED_ADMIN_PASSWORD",
+                        "Admin@123",
+                        "Quản trị viên Lab KTS (Cả nước)",
+                        UserRole.LAB_ADMIN,
+                    ),
+                    (
+                        "vietnam@thongke.vn",
+                        "SEED_USER_PASSWORD",
+                        "Vietnam@123",
+                        "Chuyên viên Thống kê Quốc gia",
+                        UserRole.PROVINCE_USER,
+                    ),
+                )
+                for email, env_var, default_pw, full_name, role in seeded_accounts:
+                    env_pw = (os.getenv(env_var) or "").strip()
+                    usr = (await check_db.execute(select(User).where(User.email == email))).scalar_one_or_none()
+                    if usr is None:
+                        effective_pw = env_pw or default_pw
+                        check_db.add(
+                            User(
+                                email=email,
+                                hashed_password=hash_password(effective_pw),
+                                full_name=full_name,
+                                role=role,
+                                province_id=vn_prov.id if vn_prov else None,
+                                is_active=True,
+                            )
+                        )
+                        print(f"[seed] Created missing seeded user '{email}' (source: {env_var if env_pw else 'default'}).")
+                        updated = True
+                    else:
+                        if not usr.is_active:
+                            usr.is_active = True
+                            updated = True
+                        if env_pw and not verify_password(env_pw, usr.hashed_password):
+                            usr.hashed_password = hash_password(env_pw)
+                            print(f"[seed] Synced password for '{email}' from env var '{env_var}'.")
                             updated = True
                 if updated:
                     await check_db.commit()
@@ -97,8 +132,8 @@ async def seed_database(excel_path: Path, if_empty: bool = False) -> bool:
 
         # 3. Users (National Admin & National Statistician)
         vn_prov = provinces_by_code["VN"]
-        admin_password = os.getenv("SEED_ADMIN_PASSWORD") or "Admin@123"
-        user_password = os.getenv("SEED_USER_PASSWORD") or "Vietnam@123"
+        admin_password = (os.getenv("SEED_ADMIN_PASSWORD") or "").strip() or "Admin@123"
+        user_password = (os.getenv("SEED_USER_PASSWORD") or "").strip() or "Vietnam@123"
         admin_user = User(
             email="admin@labkts.vn",
             hashed_password=hash_password(admin_password),

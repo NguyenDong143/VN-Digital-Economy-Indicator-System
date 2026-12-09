@@ -107,8 +107,8 @@ async def test_lab_admin_dti_beta_and_ict_national(seeded_client: AsyncClient) -
     assert ict_resp.json()["province_code"] == "VN"
 
 
-async def test_register_and_auto_forecast_endpoints(seeded_client: AsyncClient) -> None:
-    # Even if client tries to send role=LAB_ADMIN, backend must force PROVINCE_USER
+async def test_register_requires_approval_and_auto_forecast_protects_actuals(seeded_client: AsyncClient) -> None:
+    # Even if client tries to send role=LAB_ADMIN, backend must force PROVINCE_USER and province_code=None
     reg_resp = await seeded_client.post(
         "/api/v1/auth/register",
         json={
@@ -121,13 +121,39 @@ async def test_register_and_auto_forecast_endpoints(seeded_client: AsyncClient) 
     assert reg_resp.status_code == 201
     reg_body = reg_resp.json()
     assert reg_body["user"]["role"] == "PROVINCE_USER"
+    assert reg_body["user"]["province_code"] is None
 
+    user_id = reg_body["user"]["id"]
     token = reg_body["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
-    assert (await seeded_client.get("/api/v1/admin/dti-beta/2026", headers=headers)).status_code == 403
 
-    # Set an explicit product_tax for Q3/2026 and verify auto-forecast preserves it
+    # Newly self-registered user cannot access admin OR read/write VN national inputs
+    assert (await seeded_client.get("/api/v1/admin/dti-beta/2026", headers=headers)).status_code == 403
+    assert (await seeded_client.get("/api/v1/inputs/VN?period_type=QUARTER&year=2026&quarter=3", headers=headers)).status_code == 403
+    assert (await seeded_client.post("/api/v1/inputs/VN/auto-forecast?year=2026", headers=headers)).status_code == 403
+
+    # LAB_ADMIN approves and assigns VN write access explicitly
+    admin_token = await _login(seeded_client, "admin@labkts.vn", "Admin@123")
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+    approve_resp = await seeded_client.patch(
+        f"/api/v1/admin/users/{user_id}",
+        headers=admin_headers,
+        json={"province_code": "VN"},
+    )
+    assert approve_resp.status_code == 200
+    assert approve_resp.json()["province_code"] == "VN"
+
+    # Now user can read/write VN inputs
     curr_q3 = (await seeded_client.get("/api/v1/inputs/VN?period_type=QUARTER&year=2026&quarter=3", headers=headers)).json()
+    sectors_payload = []
+    for s in curr_q3["sectors"]:
+        if s["sector_code"] == "N1":
+            sectors_payload.append({"sector_code": "N1", "go_value": "999999.00", "va_value": "555555.00"})
+        elif s["sector_code"] == "N2":
+            sectors_payload.append({"sector_code": "N2", "go_value": None, "va_value": None})
+        else:
+            sectors_payload.append({"sector_code": s["sector_code"], "go_value": s["go_value"], "va_value": s["va_value"]})
+
     put_q3 = await seeded_client.put(
         "/api/v1/inputs/VN",
         headers=headers,
@@ -137,20 +163,201 @@ async def test_register_and_auto_forecast_endpoints(seeded_client: AsyncClient) 
             "quarter": 3,
             "tax_input_mode": "DIRECT_TAX",
             "product_tax": "123456.78",
-            "sectors": [
-                {"sector_code": s["sector_code"], "go_value": s["go_value"], "va_value": s["va_value"]}
-                for s in curr_q3["sectors"]
-            ],
+            "sectors": sectors_payload,
         },
     )
     assert put_q3.status_code == 200
 
-    fc_resp = await seeded_client.post("/api/v1/inputs/VN/auto-forecast?year=2026", headers=headers)
+    # Preview mode (commit=false) must NOT modify DB
+    preview_resp = await seeded_client.post(
+        "/api/v1/inputs/VN/auto-forecast?year=2026&commit=false&overwrite_existing=false",
+        headers=headers,
+    )
+    assert preview_resp.status_code == 200
+    preview_body = preview_resp.json()
+    assert preview_body["committed"] is False
+    assert preview_body["q3"]["cells_to_fill"] == 2
+    assert preview_body["q3"]["preserved_cells"] > 0
+
+    still_empty_q3 = (await seeded_client.get("/api/v1/inputs/VN?period_type=QUARTER&year=2026&quarter=3", headers=headers)).json()
+    n2_before = next(s for s in still_empty_q3["sectors"] if s["sector_code"] == "N2")
+    assert n2_before["go_value"] is None
+
+    # Safe commit (overwrite_existing=false): fills empty N2 while preserving actual N1 and product_tax
+    fc_resp = await seeded_client.post(
+        "/api/v1/inputs/VN/auto-forecast?year=2026&commit=true&overwrite_existing=false",
+        headers=headers,
+    )
     assert fc_resp.status_code == 200
-    assert fc_resp.json()["status"] == "ok"
+    assert fc_resp.json()["committed"] is True
 
     after_q3 = (await seeded_client.get("/api/v1/inputs/VN?period_type=QUARTER&year=2026&quarter=3", headers=headers)).json()
+    n1_after = next(s for s in after_q3["sectors"] if s["sector_code"] == "N1")
+    n2_after = next(s for s in after_q3["sectors"] if s["sector_code"] == "N2")
+    assert float(n1_after["go_value"]) == 999999.0
+    assert float(n1_after["va_value"]) == 555555.0
+    assert n2_after["go_value"] is not None
     assert float(after_q3["product_tax"]) == 123456.78
+
+
+async def test_target_grdp_validates_sectors_and_uses_persisted_va_set(seeded_client: AsyncClient) -> None:
+    vn_token = await _login(seeded_client, "vietnam@thongke.vn", "Vietnam@123")
+    headers = {"Authorization": f"Bearer {vn_token}"}
+
+    # Unknown sector code must be rejected (400)
+    bad_resp = await seeded_client.put(
+        "/api/v1/inputs/VN",
+        headers=headers,
+        json={
+            "period_type": "QUARTER",
+            "year": 2027,
+            "quarter": 2,
+            "tax_input_mode": "TARGET_GRDP",
+            "grdp_target": "3000.0",
+            "sectors": [
+                {"sector_code": "N1", "go_value": "1000.0", "va_value": "500.0"},
+                {"sector_code": "INVALID_XYZ", "go_value": "500.0", "va_value": "400.0"},
+            ],
+        },
+    )
+    assert bad_resp.status_code == 400
+
+    # First save N1 and N2
+    first_resp = await seeded_client.put(
+        "/api/v1/inputs/VN",
+        headers=headers,
+        json={
+            "period_type": "QUARTER",
+            "year": 2027,
+            "quarter": 2,
+            "tax_input_mode": "DIRECT_TAX",
+            "product_tax": "100.0",
+            "sectors": [
+                {"sector_code": "N1", "go_value": "2000.0", "va_value": "1000.0"},
+                {"sector_code": "N2", "go_value": "1000.0", "va_value": "500.0"},
+            ],
+        },
+    )
+    assert first_resp.status_code == 200
+
+    # Partial update updating ONLY N1 with TARGET_GRDP=2500 must include preserved N2 VA (500)
+    partial_resp = await seeded_client.put(
+        "/api/v1/inputs/VN",
+        headers=headers,
+        json={
+            "period_type": "QUARTER",
+            "year": 2027,
+            "quarter": 2,
+            "tax_input_mode": "TARGET_GRDP",
+            "grdp_target": "2500.0",
+            "sectors": [
+                {"sector_code": "N1", "go_value": "2400.0", "va_value": "1200.0"},
+            ],
+        },
+    )
+    assert partial_resp.status_code == 200
+    data = partial_resp.json()
+    # Effective VA = 1200 (N1) + 500 (preserved N2) = 1700 => tax = 2500 - 1700 = 800
+    assert float(data["total_sector_va"]) == 1700.0
+    assert float(data["product_tax"]) == 800.0
+    assert float(data["grdp_total"]) == 2500.0
+
+
+async def test_national_param_updates_recalculate_all_dependent_provinces(seeded_client: AsyncClient) -> None:
+    admin_token = await _login(seeded_client, "admin@labkts.vn", "Admin@123")
+    headers = {"Authorization": f"Bearer {admin_token}"}
+
+    # 1. Partial DTI/Beta update changing beta_vn_input must recalculate ALL provinces, not just those in payload
+    before_dti = (await seeded_client.get("/api/v1/admin/dti-beta/2026", headers=headers)).json()
+    first_prov = before_dti["provinces"][0]
+    other_prov = before_dti["provinces"][1]
+    old_other_beta = float(other_prov["beta_calculated"])
+    new_beta_vn = float(before_dti["beta_vn_input"]) * 2.0
+
+    upd_dti = await seeded_client.put(
+        "/api/v1/admin/dti-beta/2026",
+        headers=headers,
+        json={
+            "beta_vn_input": str(new_beta_vn),
+            "provinces": [
+                {"province_code": first_prov["province_code"], "dti_value": first_prov["dti_value"]},
+            ],
+        },
+    )
+    assert upd_dti.status_code == 200
+    after_other = next(p for p in upd_dti.json()["provinces"] if p["province_code"] == other_prov["province_code"])
+    assert abs(float(after_other["beta_calculated"]) - old_other_beta * 2.0) < 1e-6
+
+    # 2. Updating national ICT rate for VN must recalculate dependent province ICT rates in DB
+    # First ensure HCM has an explicit conversion factor for N2
+    set_hcm = await seeded_client.put(
+        "/api/v1/admin/ict-spending/2026",
+        headers=headers,
+        json={
+            "province_code": "HCM",
+            "rows": [{"sector_code": "N2", "conversion_factor": "1.5"}],
+        },
+    )
+    assert set_hcm.status_code == 200
+
+    # Now update national ICT rate for N2 under VN
+    upd_vn_ict = await seeded_client.put(
+        "/api/v1/admin/ict-spending/2026",
+        headers=headers,
+        json={
+            "province_code": "VN",
+            "rows": [{"sector_code": "N2", "ict_national_rate": "0.4", "conversion_factor": "1"}],
+        },
+    )
+    assert upd_vn_ict.status_code == 200
+
+    hcm_after = (await seeded_client.get("/api/v1/admin/ict-spending/2026?province_code=HCM", headers=headers)).json()
+    hcm_n2 = next(r for r in hcm_after["rows"] if r["sector_code"] == "N2")
+    assert abs(float(hcm_n2["ict_province_rate"]) - 0.6) < 1e-6
+
+
+async def test_product_tax_atomic_upsert_prevents_duplicates(seeded_client: AsyncClient) -> None:
+    import asyncio
+    from sqlalchemy import select
+    from app.db.models import EntryType, MacroInput, PeriodType
+    from app.db.session import get_db
+    from app.main import app
+
+    vn_token = await _login(seeded_client, "vietnam@thongke.vn", "Vietnam@123")
+    headers = {"Authorization": f"Bearer {vn_token}"}
+
+    async def write_tax(val: str) -> int:
+        resp = await seeded_client.put(
+            "/api/v1/inputs/VN",
+            headers=headers,
+            json={
+                "period_type": "QUARTER",
+                "year": 2028,
+                "quarter": 1,
+                "tax_input_mode": "DIRECT_TAX",
+                "product_tax": val,
+                "sectors": [{"sector_code": "N1", "go_value": "1000.0", "va_value": "500.0"}],
+            },
+        )
+        return resp.status_code
+
+    statuses = await asyncio.gather(write_tax("111.0"), write_tax("222.0"), write_tax("333.0"))
+    assert all(code == 200 for code in statuses)
+
+    override_fn = app.dependency_overrides[get_db]
+    async for db in override_fn():
+        tax_rows = (
+            await db.execute(
+                select(MacroInput).where(
+                    MacroInput.entry_type == EntryType.PRODUCT_TAX,
+                    MacroInput.period_type == PeriodType.QUARTER,
+                    MacroInput.year == 2028,
+                    MacroInput.quarter == 1,
+                )
+            )
+        ).scalars().all()
+        assert len(tax_rows) == 1
+        break
 
 
 async def test_national_dashboard_available_years_and_2025_slice(seeded_client: AsyncClient) -> None:
@@ -175,3 +382,36 @@ def test_production_rejects_default_jwt_secret() -> None:
 
     with pytest.raises(ValueError):
         Settings(ENVIRONMENT="production", JWT_SECRET_KEY="vn-kts-dev-secret-change-in-production-2026")
+
+
+async def test_login_email_case_insensitive_and_seed_password_sync(
+    seeded_client: AsyncClient,
+    monkeypatch,
+) -> None:
+    from pathlib import Path
+    from scripts.seed_from_excel import seed_database
+
+    # Uppercase email must still log in cleanly
+    resp = await seeded_client.post(
+        "/api/v1/auth/login",
+        json={"email": "Admin@LabKTS.vn", "password": "Admin@123"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["user"]["email"] == "admin@labkts.vn"
+
+    # Whitespace-padded SEED_ADMIN_PASSWORD in env must be stripped before hashing
+    monkeypatch.setenv("SEED_ADMIN_PASSWORD", "  NewAdmin@456  \n")
+    excel_path = Path(__file__).resolve().parents[3] / "data" / "raw" / "0210.KTS Vietnam.xlsx"
+    await seed_database(excel_path, if_empty=True)
+
+    old_pw_resp = await seeded_client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@labkts.vn", "password": "Admin@123"},
+    )
+    assert old_pw_resp.status_code == 401
+
+    new_pw_resp = await seeded_client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@labkts.vn", "password": "NewAdmin@456"},
+    )
+    assert new_pw_resp.status_code == 200

@@ -7,10 +7,12 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     String,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -102,6 +104,16 @@ class MacroInput(Base):
             "year",
             "quarter",
             name="uq_macro_input",
+        ),
+        Index(
+            "uq_macro_input_product_tax",
+            "province_id",
+            "period_type",
+            "year",
+            "quarter",
+            unique=True,
+            sqlite_where=text("entry_type = 'PRODUCT_TAX' AND sector_id IS NULL"),
+            postgresql_where=text("entry_type = 'PRODUCT_TAX' AND sector_id IS NULL"),
         ),
     )
 
