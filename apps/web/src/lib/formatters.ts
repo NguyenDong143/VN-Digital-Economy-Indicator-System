@@ -73,3 +73,73 @@ export function shortSectorName(fullName: string): string {
   }
   return fullName.trim();
 }
+
+export function stripTrailingDecimalZeros(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed || !trimmed.includes(".")) return trimmed;
+  const [intPart, decPart] = trimmed.split(".");
+  const cleanDec = decPart.replace(/0+$/, "");
+  return cleanDec ? `${intPart}.${cleanDec}` : intPart;
+}
+
+export function formatViNumberString(value: string | number | null | undefined): string {
+  if (value === null || value === undefined) return "";
+  const str = String(value).trim();
+  if (!str) return "";
+
+  const match = str.match(/^(-?)(\d+)(?:\.(\d*))?$/);
+  if (!match) return str;
+
+  const [, sign, intPart, decPart = ""] = match;
+  const groupedInt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const cleanDec = decPart.replace(/0+$/, "");
+  return cleanDec ? `${sign}${groupedInt},${cleanDec}` : `${sign}${groupedInt}`;
+}
+
+export function parseNumericInput(
+  raw: string,
+  allowNegative = false,
+  finalize = false
+): string {
+  const compact = raw.replace(/[\s_]/g, "");
+  if (!compact) return "";
+
+  const sign = allowNegative && compact.startsWith("-") ? "-" : "";
+  const body = compact.replace(/[^0-9.,]/g, "");
+  if (!body) return !finalize && sign ? "-" : "";
+
+  const dots = (body.match(/\./g) || []).length;
+  const commas = (body.match(/,/g) || []).length;
+
+  let intPart = "";
+  let decPart = "";
+  let hasDecimal = false;
+
+  if (dots > 0 && commas > 0) {
+    const sepIdx = Math.max(body.lastIndexOf("."), body.lastIndexOf(","));
+    intPart = body.slice(0, sepIdx).replace(/[.,]/g, "");
+    decPart = body.slice(sepIdx + 1).replace(/[.,]/g, "");
+    hasDecimal = true;
+  } else if (dots > 1) {
+    intPart = body.replace(/\./g, "");
+  } else if (commas > 1) {
+    intPart = body.replace(/,/g, "");
+  } else if (dots === 1 || commas === 1) {
+    const sepIdx = Math.max(body.indexOf("."), body.indexOf(","));
+    intPart = body.slice(0, sepIdx);
+    decPart = body.slice(sepIdx + 1);
+    hasDecimal = true;
+  } else {
+    intPart = body;
+  }
+
+  if (!finalize) {
+    return hasDecimal ? `${sign}${intPart}.${decPart}` : `${sign}${intPart}`;
+  }
+
+  const normalizedInt = intPart.replace(/^0+(?=\d)/, "");
+  if (!decPart) {
+    return normalizedInt ? `${sign}${normalizedInt}` : "";
+  }
+  return `${sign}${normalizedInt || "0"}.${decPart}`;
+}

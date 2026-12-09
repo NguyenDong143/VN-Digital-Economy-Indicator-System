@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Info } from "lucide-react";
 import { ProvinceInputResponse, TaxInputMode } from "@/lib/types";
 import { fmtNum, toNumber } from "@/lib/formatters";
+import { FormattedNumberInput } from "@/components/tables/FormattedNumberInput";
 
 interface SectorInputTableProps {
   data: ProvinceInputResponse;
@@ -157,26 +158,20 @@ export function SectorInputTable({ data, isSaving, onSave }: SectorInputTablePro
                 </td>
                 <td className="py-2 px-3 text-[#0F172A]">{row.sector_name}</td>
                 <td className="py-1.5 px-3">
-                  <input
-                    type="number"
-                    step="any"
-                    min="0"
+                  <FormattedNumberInput
+                    ariaLabel={`Sản lượng GO ${row.sector_code}`}
                     value={row.go}
-                    onChange={(e) => {
-                      const val = e.target.value;
+                    onChange={(val) => {
                       setRows((prev) => prev.map((it, i) => (i === idx ? { ...it, go: val } : it)));
                     }}
                     className="w-full text-right tabular-nums font-medium text-[#0F172A] px-2.5 py-1.5 rounded-lg bg-[#F6F8FB] border border-[#E6ECF4] focus:bg-white focus:border-[#2563A6] focus:outline-none"
                   />
                 </td>
                 <td className="py-1.5 px-3">
-                  <input
-                    type="number"
-                    step="any"
-                    min="0"
+                  <FormattedNumberInput
+                    ariaLabel={`Giá trị gia tăng VA ${row.sector_code}`}
                     value={row.va}
-                    onChange={(e) => {
-                      const val = e.target.value;
+                    onChange={(val) => {
                       setRows((prev) => prev.map((it, i) => (i === idx ? { ...it, va: val } : it)));
                     }}
                     className="w-full text-right tabular-nums font-medium text-[#0F172A] px-2.5 py-1.5 rounded-lg bg-[#F6F8FB] border border-[#E6ECF4] focus:bg-white focus:border-[#2563A6] focus:outline-none"
@@ -193,11 +188,11 @@ export function SectorInputTable({ data, isSaving, onSave }: SectorInputTablePro
               <td className="py-2 px-3 text-right text-[#64748B]">—</td>
               <td className="py-1.5 px-3">
                 {taxMode === "DIRECT_TAX" ? (
-                  <input
-                    type="number"
-                    step="any"
+                  <FormattedNumberInput
+                    ariaLabel="Thuế sản phẩm"
+                    allowNegative
                     value={productTaxInput}
-                    onChange={(e) => setProductTaxInput(e.target.value)}
+                    onChange={setProductTaxInput}
                     className="w-full text-right tabular-nums px-2.5 py-1.5 rounded-lg bg-white border border-[#F5C6C8] focus:border-[#C81E25] focus:outline-none"
                   />
                 ) : (
@@ -219,11 +214,11 @@ export function SectorInputTable({ data, isSaving, onSave }: SectorInputTablePro
               </td>
               <td className="py-3 px-3 text-right tabular-nums text-[#3B76B8]">
                 {taxMode === "TARGET_GRDP" ? (
-                  <input
-                    type="number"
-                    step="any"
+                  <FormattedNumberInput
+                    ariaLabel="Tổng GDP mục tiêu"
+                    allowNegative
                     value={grdpTargetInput}
-                    onChange={(e) => setGrdpTargetInput(e.target.value)}
+                    onChange={setGrdpTargetInput}
                     className="w-full text-right tabular-nums px-2.5 py-1 rounded-lg bg-white border border-[#3B76B8] focus:outline-none"
                   />
                 ) : (
