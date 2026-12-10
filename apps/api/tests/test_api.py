@@ -548,3 +548,50 @@ async def test_p0_product_tax_preserved_and_excel_vi_vn_parsing(seeded_client: A
     assert Decimal(n1["go_value"]) == Decimal("1234.5")
     assert Decimal(n1["va_value"]) == Decimal("500.25")
 
+
+async def test_change_password_success_and_validation(seeded_client: AsyncClient) -> None:
+    login = await seeded_client.post(
+        "/api/v1/auth/login",
+        json={"email": "vietnam@thongke.vn", "password": "Vietnam@123"},
+    )
+    assert login.status_code == 200
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    # Wrong current password
+    wrong_curr = await seeded_client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": "WrongPassword", "new_password": "NewPassword@2026"},
+        headers=headers,
+    )
+    assert wrong_curr.status_code == 400
+
+    # Same password as current
+    same_pw = await seeded_client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": "Vietnam@123", "new_password": "Vietnam@123"},
+        headers=headers,
+    )
+    assert same_pw.status_code == 400
+
+    # Valid change
+    ok = await seeded_client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": "Vietnam@123", "new_password": "NewPassword@2026"},
+        headers=headers,
+    )
+    assert ok.status_code == 200
+    assert ok.json()["status"] == "ok"
+
+    # Old password no longer works, new password works
+    old_login = await seeded_client.post(
+        "/api/v1/auth/login",
+        json={"email": "vietnam@thongke.vn", "password": "Vietnam@123"},
+    )
+    assert old_login.status_code == 401
+
+    new_login = await seeded_client.post(
+        "/api/v1/auth/login",
+        json={"email": "vietnam@thongke.vn", "password": "NewPassword@2026"},
+    )
+    assert new_login.status_code == 200
+

@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import {
   BarChart3,
   ChevronsLeft,
+  KeyRound,
   LayoutDashboard,
   Lock,
   LogOut,
@@ -33,6 +34,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/sectors", label: "Phân tích 22 Ngành", group: "Phân tích & Báo cáo", icon: BarChart3 },
   { href: "/macro", label: "Kinh tế Vĩ mô", group: "Phân tích & Báo cáo", icon: TrendingUp },
   { href: "/data-entry", label: "Nhập liệu GO & VA", group: "Quản trị & Dữ liệu", icon: Table2 },
+  { href: "/security", label: "Bảo mật & Mật khẩu", group: "Quản trị & Dữ liệu", icon: KeyRound },
   { href: "/admin/params", label: "Tham số Beta & ICT", group: "Quản trị & Dữ liệu", icon: SlidersHorizontal, adminOnly: true },
   { href: "/admin/users", label: "Phê duyệt Tài khoản", group: "Quản trị & Dữ liệu", icon: Users, adminOnly: true },
 ];
