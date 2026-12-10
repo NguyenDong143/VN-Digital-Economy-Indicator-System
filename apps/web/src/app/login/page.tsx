@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Eye,
   EyeOff,
@@ -16,15 +17,32 @@ import {
   UserPlus,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
+import { warmupBackend } from "@/lib/api";
 import { PtitTcktHeaderLockup } from "@/components/layout/PtitLogos";
 
 const ENABLE_DEMO_LOGIN = process.env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN === "true";
 
 export default function LoginPage() {
   const { login, register } = useAuth();
+  const router = useRouter();
   const [authTab, setAuthTab] = useState<"login" | "register">("login");
   const [alert, setAlert] = useState<{ type: "error" | "success"; msg: string } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [slowNotice, setSlowNotice] = useState(false);
+
+  useEffect(() => {
+    warmupBackend();
+    router.prefetch("/dashboard");
+  }, [router]);
+
+  useEffect(() => {
+    if (!isSubmitting) {
+      setSlowNotice(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSlowNotice(true), 2500);
+    return () => window.clearTimeout(timer);
+  }, [isSubmitting]);
 
   // Login form
   const [email, setEmail] = useState("");
@@ -356,6 +374,12 @@ export default function LoginPage() {
                 <LogIn className="w-4 h-4" />
                 <span>{isSubmitting ? "Đang xác thực..." : "Đăng nhập"}</span>
               </button>
+
+              {isSubmitting && slowNotice && (
+                <p className="text-[11px] text-slate-500 text-center">
+                  Đang đánh thức máy chủ xác thực (lần đầu khởi động có thể mất 20–40 giây)...
+                </p>
+              )}
 
               {ENABLE_DEMO_LOGIN && (
                 <div className="pt-3 space-y-3">

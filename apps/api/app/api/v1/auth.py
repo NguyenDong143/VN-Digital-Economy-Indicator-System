@@ -8,8 +8,8 @@ from app.core.security import (
     create_refresh_token,
     decode_token,
     get_current_user,
-    hash_password,
-    verify_password,
+    hash_password_async,
+    verify_password_async,
 )
 from app.db.models import User, UserRole
 from app.db.session import get_db
@@ -46,7 +46,7 @@ async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)) -> To
         .where(func.lower(User.email) == normalized_email)
     )
     user = (await db.execute(stmt)).scalar_one_or_none()
-    if user is None or not user.is_active or not verify_password(payload.password, user.hashed_password):
+    if user is None or not user.is_active or not await verify_password_async(payload.password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Email hoặc mật khẩu không chính xác.",
@@ -74,7 +74,7 @@ async def register(payload: RegisterRequest, db: AsyncSession = Depends(get_db))
 
     user = User(
         email=normalized_email,
-        hashed_password=hash_password(payload.password),
+        hashed_password=await hash_password_async(payload.password),
         full_name=payload.full_name.strip(),
         role=UserRole.PROVINCE_USER,
         province_id=None,
@@ -127,7 +127,7 @@ async def change_password(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ChangePasswordResponse:
-    if not verify_password(payload.current_password, current_user.hashed_password):
+    if not await verify_password_async(payload.current_password, current_user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Mật khẩu hiện tại không chính xác.",
@@ -138,6 +138,6 @@ async def change_password(
             detail="Mật khẩu mới phải khác mật khẩu hiện tại.",
         )
 
-    current_user.hashed_password = hash_password(payload.new_password)
+    current_user.hashed_password = await hash_password_async(payload.new_password)
     await db.commit()
     return ChangePasswordResponse(status="ok", message="Đã đổi mật khẩu thành công.")
