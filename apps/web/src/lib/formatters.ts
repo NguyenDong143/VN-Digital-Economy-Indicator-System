@@ -101,36 +101,25 @@ export function parseNumericInput(
   allowNegative = false,
   finalize = false
 ): string {
-  const compact = raw.replace(/[\s_]/g, "");
+  const compact = raw.replace(/[\s_\u00a0]/g, "");
   if (!compact) return "";
 
   const sign = allowNegative && compact.startsWith("-") ? "-" : "";
   const body = compact.replace(/[^0-9.,]/g, "");
   if (!body) return !finalize && sign ? "-" : "";
 
-  const dots = (body.match(/\./g) || []).length;
-  const commas = (body.match(/,/g) || []).length;
-
+  // Quy ước cố định vi-VN: '.' là phân cách nghìn, ',' là phần thập phân
+  const commaIdx = body.indexOf(",");
   let intPart = "";
   let decPart = "";
   let hasDecimal = false;
 
-  if (dots > 0 && commas > 0) {
-    const sepIdx = Math.max(body.lastIndexOf("."), body.lastIndexOf(","));
-    intPart = body.slice(0, sepIdx).replace(/[.,]/g, "");
-    decPart = body.slice(sepIdx + 1).replace(/[.,]/g, "");
-    hasDecimal = true;
-  } else if (dots > 1) {
-    intPart = body.replace(/\./g, "");
-  } else if (commas > 1) {
-    intPart = body.replace(/,/g, "");
-  } else if (dots === 1 || commas === 1) {
-    const sepIdx = Math.max(body.indexOf("."), body.indexOf(","));
-    intPart = body.slice(0, sepIdx);
-    decPart = body.slice(sepIdx + 1);
+  if (commaIdx !== -1) {
+    intPart = body.slice(0, commaIdx).replace(/[.,]/g, "");
+    decPart = body.slice(commaIdx + 1).replace(/[.,]/g, "");
     hasDecimal = true;
   } else {
-    intPart = body;
+    intPart = body.replace(/\./g, "");
   }
 
   if (!finalize) {

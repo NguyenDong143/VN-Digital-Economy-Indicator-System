@@ -136,6 +136,10 @@ export function SectorInputTable({ data, isSaving, onSave }: SectorInputTablePro
         </div>
       )}
 
+      <p className="text-[11px] text-[#64748B]">
+        Quy ước nhập số: dùng dấu phẩy (<strong>,</strong>) cho phần thập phân, dấu chấm (<strong>.</strong>) phân cách hàng nghìn.
+      </p>
+
       <div className="overflow-x-auto border border-[#E6ECF4] rounded-xl">
         <table className="w-full text-left border-collapse text-[13px]">
           <thead className="bg-[#F6F8FB]">

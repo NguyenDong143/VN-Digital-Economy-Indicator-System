@@ -107,6 +107,34 @@ def require_role(*allowed_roles: UserRole) -> Callable:
     return dependency
 
 
+async def require_approved_user(current_user: User = Depends(get_current_user)) -> User:
+    if current_user.role == UserRole.LAB_ADMIN:
+        return current_user
+    if current_user.province is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Tài khoản đang chờ Lab KTS phê duyệt gán đơn vị trước khi xem số liệu.",
+        )
+    return current_user
+
+
+def assert_province_read_access(user: User, province_code: str) -> None:
+    if user.role == UserRole.LAB_ADMIN:
+        return
+    user_province_code = user.province.code if user.province else None
+    if user_province_code is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Tài khoản chưa được Lab KTS phê duyệt gán đơn vị.",
+        )
+    normalized = province_code.strip().upper()
+    if normalized != "VN" and normalized != user_province_code:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Tài khoản địa phương chỉ được xem số liệu của tỉnh/thành phố mình và cả nước (VN).",
+        )
+
+
 def assert_province_write_access(user: User, province_code: str) -> None:
     if user.role == UserRole.LAB_ADMIN:
         return

@@ -18,7 +18,7 @@ from app.schemas.inputs import (
     SectorInputRow,
     TaxInputMode,
 )
-from app.services.excel_io import build_input_template_xlsx, parse_input_excel
+from app.services.excel_io import PRODUCT_TAX_CODE, build_input_template_xlsx, parse_input_excel
 from kts_core import KtsCalculationEngine
 
 router = APIRouter(prefix="/inputs", tags=["Province Inputs & Excel IO"])
@@ -142,6 +142,7 @@ async def _upsert_macro_inputs(
     product_tax: Decimal | None,
     user_id: int,
     commit: bool = True,
+    update_tax: bool = True,
 ) -> None:
     effective_quarter = 0 if period_type == PeriodType.YEAR else quarter
     sector_by_code = {s.code: s for s in sectors}
@@ -182,32 +183,33 @@ async def _upsert_macro_inputs(
             )
             await db.execute(stmt)
 
-        tax_stmt = (
-            insert_fn(MacroInput)
-            .values(
-                province_id=province.id,
-                sector_id=None,
-                entry_type=EntryType.PRODUCT_TAX,
-                period_type=period_type,
-                year=year,
-                quarter=effective_quarter,
-                go_value=None,
-                va_value=product_tax,
-                updated_by=user_id,
-                updated_at=now_ts,
+        if update_tax:
+            tax_stmt = (
+                insert_fn(MacroInput)
+                .values(
+                    province_id=province.id,
+                    sector_id=None,
+                    entry_type=EntryType.PRODUCT_TAX,
+                    period_type=period_type,
+                    year=year,
+                    quarter=effective_quarter,
+                    go_value=None,
+                    va_value=product_tax,
+                    updated_by=user_id,
+                    updated_at=now_ts,
+                )
+                .on_conflict_do_update(
+                    index_elements=["province_id", "period_type", "year", "quarter"],
+                    index_where=text("entry_type = 'PRODUCT_TAX' AND sector_id IS NULL"),
+                    set_={
+                        "go_value": None,
+                        "va_value": product_tax,
+                        "updated_by": user_id,
+                        "updated_at": now_ts,
+                    },
+                )
             )
-            .on_conflict_do_update(
-                index_elements=["province_id", "period_type", "year", "quarter"],
-                index_where=text("entry_type = 'PRODUCT_TAX' AND sector_id IS NULL"),
-                set_={
-                    "go_value": None,
-                    "va_value": product_tax,
-                    "updated_by": user_id,
-                    "updated_at": now_ts,
-                },
-            )
-        )
-        await db.execute(tax_stmt)
+            await db.execute(tax_stmt)
     else:
         existing_rows = (
             await db.execute(
@@ -241,19 +243,20 @@ async def _upsert_macro_inputs(
             row.va_value = va_val
             row.updated_by = user_id
 
-        if existing_tax is None:
-            existing_tax = MacroInput(
-                province_id=province.id,
-                sector_id=None,
-                entry_type=EntryType.PRODUCT_TAX,
-                period_type=period_type,
-                year=year,
-                quarter=effective_quarter,
-            )
-            db.add(existing_tax)
-        existing_tax.go_value = None
-        existing_tax.va_value = product_tax
-        existing_tax.updated_by = user_id
+        if update_tax:
+            if existing_tax is None:
+                existing_tax = MacroInput(
+                    province_id=province.id,
+                    sector_id=None,
+                    entry_type=EntryType.PRODUCT_TAX,
+                    period_type=period_type,
+                    year=year,
+                    quarter=effective_quarter,
+                )
+                db.add(existing_tax)
+            existing_tax.go_value = None
+            existing_tax.va_value = product_tax
+            existing_tax.updated_by = user_id
 
     if commit:
         await db.commit()
@@ -560,6 +563,8 @@ async def update_province_inputs(
         product_tax = computed_tax
     else:
         product_tax = payload.product_tax
+    # DIRECT_TAX: only touch product tax when the client explicitly sent the field
+    update_tax = payload.tax_input_mode == TaxInputMode.TARGET_GRDP or "product_tax" in payload.model_fields_set
 
     await _upsert_macro_inputs(
         db=db,
@@ -571,6 +576,7 @@ async def update_province_inputs(
         sector_values=sector_values,
         product_tax=product_tax,
         user_id=current_user.id,
+        update_tax=update_tax,
     )
     return await _build_input_response(db, prov, sectors, payload.period_type, payload.year, effective_quarter)
 
@@ -595,7 +601,13 @@ async def import_province_excel(
     file_bytes = await file.read()
     sectors = await _get_active_sectors(db)
     sector_dicts = [{"code": s.code, "name": s.name, "is_core_ict": s.is_core_ict} for s in sectors]
-    parsed, product_tax, errors, warnings = parse_input_excel(file_bytes, sector_dicts)
+    parsed, product_tax, has_tax_row, errors, warnings = parse_input_excel(file_bytes, sector_dicts)
+    if not has_tax_row:
+        existing = await _build_input_response(db, prov, sectors, period_type, year, effective_quarter)
+        product_tax = existing.product_tax
+        warnings.append(
+            f"File không có dòng {PRODUCT_TAX_CODE} — giữ nguyên Thuế sản phẩm hiện tại."
+        )
 
     preview_rows: list[SectorInputRow] = []
     total_go = Decimal("0")
@@ -628,6 +640,7 @@ async def import_province_excel(
             sector_values=parsed,
             product_tax=product_tax,
             user_id=current_user.id,
+            update_tax=has_tax_row,
         )
         committed = True
 

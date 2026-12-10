@@ -21,6 +21,10 @@ export function RoleGuard({
       router.replace("/login");
       return;
     }
+    if (user.role !== "LAB_ADMIN" && !user.province_code) {
+      router.replace("/pending-approval");
+      return;
+    }
     if (requiredRole && user.role !== requiredRole) {
       router.replace("/dashboard");
     }
@@ -30,6 +34,14 @@ export function RoleGuard({
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F6F8FC] text-sm text-[#64748B]">
         Đang kiểm tra phiên đăng nhập...
+      </div>
+    );
+  }
+
+  if (user.role !== "LAB_ADMIN" && !user.province_code) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F6F8FC] text-sm text-[#64748B]">
+        Đang chuyển tới trang chờ phê duyệt...
       </div>
     );
   }

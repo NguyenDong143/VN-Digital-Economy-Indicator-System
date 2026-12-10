@@ -31,6 +31,24 @@ from app.db.session import AsyncSessionLocal, engine
 from kts_core import load_kts_excel_dataset
 
 
+DEFAULT_SEED_PASSWORDS = {"Admin@123", "Vietnam@123"}
+
+
+def resolve_seed_password(env_var: str, default: str) -> str:
+    env_pw = (os.getenv(env_var) or "").strip()
+    if env_pw:
+        return env_pw
+    is_prod = os.getenv("ENVIRONMENT", "development").strip().lower() == "production"
+    if is_prod:
+        print(
+            f"[seed] CẢNH BÁO BẢO MẬT: '{env_var}' chưa được cấu hình ở ENVIRONMENT=production; "
+            "đang dùng mật khẩu mặc định nếu cần tạo mới tài khoản."
+        )
+    else:
+        print(f"[seed] CẢNH BÁO: Đang dùng mật khẩu mặc định cho '{env_var}' (chỉ dùng cho dev).")
+    return default
+
+
 async def seed_database(excel_path: Path, if_empty: bool = False) -> bool:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -58,10 +76,10 @@ async def seed_database(excel_path: Path, if_empty: bool = False) -> bool:
                     ),
                 )
                 for email, env_var, default_pw, full_name, role in seeded_accounts:
+                    effective_pw = resolve_seed_password(env_var, default_pw)
                     env_pw = (os.getenv(env_var) or "").strip()
                     usr = (await check_db.execute(select(User).where(User.email == email))).scalar_one_or_none()
                     if usr is None:
-                        effective_pw = env_pw or default_pw
                         check_db.add(
                             User(
                                 email=email,
@@ -132,8 +150,8 @@ async def seed_database(excel_path: Path, if_empty: bool = False) -> bool:
 
         # 3. Users (National Admin & National Statistician)
         vn_prov = provinces_by_code["VN"]
-        admin_password = (os.getenv("SEED_ADMIN_PASSWORD") or "").strip() or "Admin@123"
-        user_password = (os.getenv("SEED_USER_PASSWORD") or "").strip() or "Vietnam@123"
+        admin_password = resolve_seed_password("SEED_ADMIN_PASSWORD", "Admin@123")
+        user_password = resolve_seed_password("SEED_USER_PASSWORD", "Vietnam@123")
         admin_user = User(
             email="admin@labkts.vn",
             hashed_password=hash_password(admin_password),

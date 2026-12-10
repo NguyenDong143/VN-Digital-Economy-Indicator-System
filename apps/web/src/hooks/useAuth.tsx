@@ -66,7 +66,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
       storeAuthSession(res.data.access_token, res.data.refresh_token, res.data.user);
       setUser(res.data.user);
-      router.push("/dashboard");
+      const isApproved = res.data.user.role === "LAB_ADMIN" || Boolean(res.data.user.province_code);
+      router.push(isApproved ? "/dashboard" : "/pending-approval");
     },
     [router]
   );
@@ -82,7 +83,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
       storeAuthSession(res.data.access_token, res.data.refresh_token, res.data.user);
       setUser(res.data.user);
-      router.push("/dashboard");
+      router.push("/pending-approval");
     },
     [router]
   );

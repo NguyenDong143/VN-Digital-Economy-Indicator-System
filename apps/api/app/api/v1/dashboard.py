@@ -3,8 +3,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.security import get_current_user
-from app.db.models import MacroInput, PeriodType, Province, Sector, User
+from app.core.security import assert_province_read_access, require_approved_user
+from app.db.models import MacroInput, PeriodType, Province, Sector, User, UserRole
 from app.db.session import get_db
 from app.schemas.dashboard import (
     DashboardCompareResponse,
@@ -36,12 +36,16 @@ def _is_forecast_period(year: int, period_type: PeriodType, quarter: int) -> boo
 
 @router.get("/provinces", response_model=list[ProvinceOption])
 async def list_provinces(
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(require_approved_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[ProvinceOption]:
-    provinces = (
-        await db.execute(select(Province).where(Province.is_active.is_(True)).order_by(Province.is_national.desc(), Province.name))
-    ).scalars().all()
+    stmt = select(Province).where(Province.is_active.is_(True)).order_by(Province.is_national.desc(), Province.name)
+    if current_user.role != UserRole.LAB_ADMIN:
+        allowed_codes = {"VN"}
+        if current_user.province is not None:
+            allowed_codes.add(current_user.province.code)
+        stmt = stmt.where(Province.code.in_(allowed_codes))
+    provinces = (await db.execute(stmt)).scalars().all()
     has_data_ids = set(
         (await db.execute(select(MacroInput.province_id).distinct())).scalars().all()
     )
@@ -61,7 +65,7 @@ async def get_national_dashboard(
     period_type: PeriodType = Query(default=PeriodType.QUARTER),
     year: int = Query(default=2026, ge=2000, le=2100),
     quarter: int = Query(default=2, ge=0, le=4),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_approved_user),
     db: AsyncSession = Depends(get_db),
 ) -> NationalDashboardResponse:
     if period_type == PeriodType.QUARTER and quarter not in (1, 2, 3, 4):
@@ -153,7 +157,7 @@ async def compare_dashboard(
     period_type: PeriodType = Query(default=PeriodType.QUARTER),
     year: int = Query(default=2026, ge=2000, le=2100),
     quarter: int = Query(default=2, ge=0, le=4),
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(require_approved_user),
     db: AsyncSession = Depends(get_db),
 ) -> DashboardCompareResponse:
     if period_type == PeriodType.QUARTER and quarter not in (1, 2, 3, 4):
@@ -162,6 +166,10 @@ async def compare_dashboard(
 
     target_codes = [c.strip().upper() for c in targets.split(",") if c.strip()]
     all_codes = [base.strip().upper(), *target_codes]
+    if len(all_codes) > 10:
+        raise HTTPException(status_code=400, detail="Chỉ cho phép so sánh tối đa 10 đơn vị trong một lần truy vấn.")
+    for code in all_codes:
+        assert_province_read_access(current_user, code)
 
     provinces = (
         await db.execute(select(Province).where(Province.code.in_(all_codes), Province.is_active.is_(True)))
@@ -199,10 +207,14 @@ async def compare_dashboard(
 async def get_timeseries(
     codes: str = Query(default="VN"),
     period_type: PeriodType = Query(default=PeriodType.QUARTER),
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(require_approved_user),
     db: AsyncSession = Depends(get_db),
 ) -> DashboardTimeseriesResponse:
     req_codes = [c.strip().upper() for c in codes.split(",") if c.strip()]
+    if len(req_codes) > 10:
+        raise HTTPException(status_code=400, detail="Chỉ cho phép truy vấn chuỗi thời gian tối đa 10 đơn vị mỗi lần.")
+    for code in req_codes:
+        assert_province_read_access(current_user, code)
     provinces = (
         await db.execute(select(Province).where(Province.code.in_(req_codes), Province.is_active.is_(True)))
     ).scalars().all()

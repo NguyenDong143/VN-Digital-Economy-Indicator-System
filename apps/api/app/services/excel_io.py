@@ -14,11 +14,15 @@ PRODUCT_TAX_CODE = "THUE_SP"
 def _to_decimal(val: Any) -> Decimal | None:
     if val is None or (isinstance(val, float) and pd.isna(val)):
         return None
-    text = str(val).strip()
+    if isinstance(val, (int, float, Decimal)):
+        return Decimal(str(val))
+    text = str(val).strip().replace(" ", "").replace("\u00a0", "")
     if not text or text.lower() in {"nan", "none", "null", "-"}:
         return None
+    # Quy ước vi-VN cố định: '.' là phân cách nghìn, ',' là phần thập phân
+    normalized = text.replace(".", "").replace(",", ".")
     try:
-        return Decimal(text.replace(",", ""))
+        return Decimal(normalized)
     except InvalidOperation:
         raise ValueError(f"Giá trị số không hợp lệ: '{val}'")
 
@@ -90,24 +94,25 @@ def build_input_template_xlsx(
 def parse_input_excel(
     file_bytes: bytes,
     sectors: list[dict[str, Any]],
-) -> tuple[dict[str, tuple[Decimal | None, Decimal | None]], Decimal | None, list[str], list[str]]:
+) -> tuple[dict[str, tuple[Decimal | None, Decimal | None]], Decimal | None, bool, list[str], list[str]]:
     errors: list[str] = []
     warnings: list[str] = []
 
     try:
         df = pd.read_excel(BytesIO(file_bytes), header=3)
     except Exception as exc:
-        return {}, None, [f"Không thể đọc file Excel: {exc}"], []
+        return {}, None, False, [f"Không thể đọc file Excel: {exc}"], []
 
     if df.shape[1] < 4:
-        return {}, None, ["File Excel phải có ít nhất 4 cột: Mã ngành, Tên ngành, GO, VA."], []
+        return {}, None, False, ["File Excel phải có ít nhất 4 cột: Mã ngành, Tên ngành, GO, VA."], []
 
     df = df.iloc[:, :4].copy()
     df.columns = ["code", "name", "go", "va"]
 
-    valid_codes = {s["code"] for s in sectors}
+    valid_codes = {s["code"].upper(): s["code"] for s in sectors}
     parsed: dict[str, tuple[Decimal | None, Decimal | None]] = {}
     product_tax: Decimal | None = None
+    has_tax_row = False
 
     for idx, row in df.iterrows():
         raw_code = row["code"]
@@ -133,16 +138,20 @@ def parse_input_excel(
             continue
 
         if code.upper() == PRODUCT_TAX_CODE or code.lower().startswith("thuế"):
+            has_tax_row = True
             product_tax = va_val if va_val is not None else go_val
             continue
 
-        if code not in valid_codes:
+        canonical_code = valid_codes.get(code.upper())
+        if not canonical_code:
             warnings.append(f"Dòng {row_num}: Mã ngành '{code}' không có trong danh mục hiện hành, đã bỏ qua.")
             continue
 
-        parsed[code] = (go_val, va_val)
+        if canonical_code in parsed:
+            warnings.append(f"Dòng {row_num}: Mã ngành '{canonical_code}' bị trùng lặp, đã lấy giá trị dòng sau.")
+        parsed[canonical_code] = (go_val, va_val)
 
     if not parsed and not errors:
         errors.append("Không tìm thấy dòng dữ liệu ngành hợp lệ nào trong file Excel.")
 
-    return parsed, product_tax, errors, warnings
+    return parsed, product_tax, has_tax_row, errors, warnings

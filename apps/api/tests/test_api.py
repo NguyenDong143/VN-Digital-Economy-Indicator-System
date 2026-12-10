@@ -415,3 +415,136 @@ async def test_login_email_case_insensitive_and_seed_password_sync(
         json={"email": "admin@labkts.vn", "password": "NewAdmin@456"},
     )
     assert new_pw_resp.status_code == 200
+
+
+async def test_p0_dashboard_read_access_by_role(seeded_client: AsyncClient) -> None:
+    # 1. Self-registered unapproved user is blocked from all dashboard endpoints
+    reg = await seeded_client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Chưa duyệt",
+            "email": "unapproved_dash@example.com",
+            "password": "Password123!",
+        },
+    )
+    assert reg.status_code == 201
+    unapproved_headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+    for path in (
+        "/api/v1/dashboard/provinces",
+        "/api/v1/dashboard/national?period_type=QUARTER&year=2026&quarter=2",
+        "/api/v1/dashboard/compare?base=VN&targets=HCM",
+        "/api/v1/dashboard/timeseries?codes=VN",
+    ):
+        r = await seeded_client.get(path, headers=unapproved_headers)
+        assert r.status_code == 403
+
+    # 2. Admin approves user for HCM
+    admin_login = await seeded_client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@labkts.vn", "password": "Admin@123"},
+    )
+    admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+    user_id = reg.json()["user"]["id"]
+    assign = await seeded_client.patch(
+        f"/api/v1/admin/users/{user_id}",
+        json={"province_code": "HCM"},
+        headers=admin_headers,
+    )
+    assert assign.status_code == 200
+
+    # 3. HCM user can read VN & HCM, but is blocked from HN
+    prov_list = await seeded_client.get("/api/v1/dashboard/provinces", headers=unapproved_headers)
+    assert prov_list.status_code == 200
+    assert {p["code"] for p in prov_list.json()} == {"VN", "HCM"}
+
+    ok_cmp = await seeded_client.get("/api/v1/dashboard/compare?base=VN&targets=HCM", headers=unapproved_headers)
+    assert ok_cmp.status_code == 200
+
+    denied_cmp = await seeded_client.get("/api/v1/dashboard/compare?base=VN&targets=HN", headers=unapproved_headers)
+    assert denied_cmp.status_code == 403
+
+    denied_ts = await seeded_client.get("/api/v1/dashboard/timeseries?codes=HN", headers=unapproved_headers)
+    assert denied_ts.status_code == 403
+
+
+def test_p0_seed_password_uses_env_or_warns_without_crashing(monkeypatch) -> None:
+    from scripts.seed_from_excel import resolve_seed_password
+
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.delenv("SEED_ADMIN_PASSWORD", raising=False)
+    assert resolve_seed_password("SEED_ADMIN_PASSWORD", "Admin@123") == "Admin@123"
+
+    monkeypatch.setenv("SEED_ADMIN_PASSWORD", "CustomPass123!")
+    assert resolve_seed_password("SEED_ADMIN_PASSWORD", "Admin@123") == "CustomPass123!"
+
+
+async def test_p0_product_tax_preserved_and_excel_vi_vn_parsing(seeded_client: AsyncClient) -> None:
+    from decimal import Decimal
+    from io import BytesIO
+    import openpyxl
+
+    login = await seeded_client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@labkts.vn", "password": "Admin@123"},
+    )
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    # Seed initial tax for HCM 2025
+    init_put = await seeded_client.put(
+        "/api/v1/inputs/HCM",
+        json={
+            "period_type": "YEAR",
+            "year": 2025,
+            "quarter": 0,
+            "tax_input_mode": "DIRECT_TAX",
+            "product_tax": "5000",
+            "sectors": [{"sector_code": "N1", "go_value": "1000", "va_value": "400"}],
+        },
+        headers=headers,
+    )
+    assert init_put.status_code == 200
+    assert Decimal(init_put.json()["product_tax"]) == Decimal("5000")
+
+    # PUT without product_tax field must preserve 5000
+    partial_put = await seeded_client.put(
+        "/api/v1/inputs/HCM",
+        json={
+            "period_type": "YEAR",
+            "year": 2025,
+            "quarter": 0,
+            "tax_input_mode": "DIRECT_TAX",
+            "sectors": [{"sector_code": "N1", "go_value": "2000", "va_value": "800"}],
+        },
+        headers=headers,
+    )
+    assert partial_put.status_code == 200
+    assert Decimal(partial_put.json()["product_tax"]) == Decimal("5000")
+
+    # Import Excel without THUE_SP row and with vi-VN formatted string "1.234,5"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.cell(row=4, column=1, value="Mã ngành")
+    ws.cell(row=4, column=2, value="Tên ngành")
+    ws.cell(row=4, column=3, value="GO")
+    ws.cell(row=4, column=4, value="VA")
+    ws.cell(row=5, column=1, value="n1")
+    ws.cell(row=5, column=2, value="Ngành 1")
+    ws.cell(row=5, column=3, value="1.234,5")
+    ws.cell(row=5, column=4, value="500,25")
+    buf = BytesIO()
+    wb.save(buf)
+
+    imp = await seeded_client.post(
+        "/api/v1/inputs/HCM/import?period_type=YEAR&year=2025&quarter=0&commit=true",
+        files={"file": ("no_tax.xlsx", buf.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        headers=headers,
+    )
+    assert imp.status_code == 200
+    body = imp.json()
+    assert body["committed"] is True
+    assert Decimal(body["product_tax"]) == Decimal("5000")
+    assert any("THUE_SP" in w for w in body["warnings"])
+    n1 = next(s for s in body["sectors"] if s["sector_code"] == "N1")
+    assert Decimal(n1["go_value"]) == Decimal("1234.5")
+    assert Decimal(n1["va_value"]) == Decimal("500.25")
+
