@@ -7,7 +7,7 @@ import pytest
 from kts_core import KtsCalculationEngine, PeriodType, load_kts_excel_dataset
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-EXCEL_PATH = REPO_ROOT / "data" / "raw" / "0210.KTS Vietnam.xlsx"
+EXCEL_PATH = REPO_ROOT / "data" / "raw" / "2012.KTS Vietnam.xlsx"
 
 
 def test_resolve_previous_period_lag_rules() -> None:
@@ -29,9 +29,9 @@ def test_excel_parity_vietnam_2026_quarters_and_annual() -> None:
     summary_targets = [
         (PeriodType.QUARTER, 1, 11),
         (PeriodType.QUARTER, 2, 12),
-        (PeriodType.QUARTER, 3, 13),
-        (PeriodType.QUARTER, 4, 14),
-        (PeriodType.YEAR, 0, 15),
+        (PeriodType.QUARTER, 3, 14),
+        (PeriodType.QUARTER, 4, 16),
+        (PeriodType.YEAR, 0, 17),
     ]
 
     for p_type, qtr, summary_col in summary_targets:

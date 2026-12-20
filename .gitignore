@@ -22,6 +22,7 @@ apps/web/out/
 # Data files (keep folder .gitkeep & data/README.md)
 data/raw/*
 !data/raw/.gitkeep
+!data/raw/2012.KTS Vietnam.xlsx
 data/interim/*
 !data/interim/.gitkeep
 data/processed/*

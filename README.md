@@ -1,6 +1,6 @@
 # VN-Digital-Output System (VN-KTS) — Data Science Monorepo
 
-Hệ thống **Tính toán, Pipeline Dữ liệu, Quản trị Tham số & Dashboard Phân tích Sản lượng Kinh tế số Việt Nam theo Quý** (Gross Output — **GO KTS**), phát triển cho mô hình đo lường Kinh tế số Quốc gia **PTIT – Khoa Tài chính Kế toán (TCKT)**, đối chiếu trực tiếp với bộ số liệu chuẩn `data/raw/0210.KTS Vietnam.xlsx` *(lưu cục bộ, không đẩy lên Git)*.
+Hệ thống **Tính toán, Pipeline Dữ liệu, Quản trị Tham số & Dashboard Phân tích Sản lượng Kinh tế số Việt Nam theo Quý** (Gross Output — **GO KTS**), phát triển cho mô hình đo lường Kinh tế số Quốc gia **PTIT – Khoa Tài chính Kế toán (TCKT)**, đối chiếu trực tiếp với bộ số liệu chuẩn `data/raw/2012.KTS Vietnam.xlsx` *(lưu cục bộ, không đẩy lên Git)*.
 
 > **Nguyên tắc dữ liệu & kiến trúc:** Lõi tính toán [`KtsCalculationEngine`](packages/kts-core/src/kts_core/engine.py) và bộ đọc dữ liệu Excel [`load_kts_excel_dataset`](packages/kts-core/src/kts_core/dataset.py) được tách thành package dùng chung **`packages/kts-core` (`kts_core`)** cho cả Backend API (`apps/api`), Data Pipelines (`pipelines/`) và Jupyter Notebooks (`notebooks/`), bảo đảm 1 nguồn chân lý công thức duy nhất (**Single Source of Truth**).
 
@@ -56,13 +56,13 @@ VN-Digital-Economy-Indicator-System/
 │       ├── src/kts_core/
 │       │   ├── __init__.py          # Export KtsCalculationEngine, PeriodType, load_kts_excel_dataset
 │       │   ├── engine.py            # Engine tính toán GO KTS, GDP, Beta tỉnh, xếp hạng bằng Decimal
-│       │   └── dataset.py           # Parser chuẩn đọc 0210.KTS Vietnam.xlsx thành ExcelDataset
+│       │   └── dataset.py           # Parser chuẩn đọc 2012.KTS Vietnam.xlsx thành ExcelDataset
 │       └── tests/
 │           └── test_kts_engine.py   # Unit test quy tắc kỳ trễ & kiểm tra khớp 100% Excel 2026
 │
 ├── data/                            # Phân tầng dữ liệu chuẩn Data Science (các file dữ liệu đều được .gitignore)
 │   ├── README.md                    # Data dictionary & quy ước các tầng dữ liệu
-│   ├── raw/                         # Chứa file dữ liệu gốc cục bộ: 0210.KTS Vietnam.xlsx (không đẩy lên Git)
+│   ├── raw/                         # Chứa file dữ liệu gốc cục bộ: 2012.KTS Vietnam.xlsx (không đẩy lên Git)
 │   ├── interim/                     # Dữ liệu trung gian trong quá trình tiền xử lý
 │   └── processed/                   # Bảng chuẩn hóa CSV sinh cục bộ bởi pipelines/etl_seed.py
 │
@@ -97,7 +97,7 @@ VN-Digital-Economy-Indicator-System/
     │   │   ├── schemas/             # Pydantic request/response schemas
     │   │   └── services/            # dashboard_service (gọi kts_core), excel_io
     │   ├── scripts/
-    │   │   └── seed_from_excel.py   # Nạp data/raw/0210.KTS Vietnam.xlsx vào PostgreSQL / SQLite
+    │   │   └── seed_from_excel.py   # Nạp data/raw/2012.KTS Vietnam.xlsx vào PostgreSQL / SQLite
     │   └── tests/
     │       ├── conftest.py
     │       └── test_api.py          # Integration test Auth, RBAC, Zero-Param Leakage, Dual-tax, Excel round-trip
@@ -151,13 +151,13 @@ Quản lý qua SQLAlchemy ORM (`apps/api/app/db/models.py`) và Alembic (`0001_i
 
 ### Cách 1: Chạy với Docker Compose (PostgreSQL 16 — Khuyên dùng)
 
-> **Lưu ý dữ liệu:** Thư mục `data/` được loại trừ khỏi Git (`.gitignore`). Trước khi chạy seed hoặc pipeline lần đầu ở máy mới, hãy đặt file nguồn `0210.KTS Vietnam.xlsx` vào `data/raw/` (hoặc cấu hình biến môi trường `SEED_EXCEL_PATH`).
+> **Lưu ý dữ liệu:** Thư mục `data/` được loại trừ khỏi Git (`.gitignore`). Trước khi chạy seed hoặc pipeline lần đầu ở máy mới, hãy đặt file nguồn `2012.KTS Vietnam.xlsx` vào `data/raw/` (hoặc cấu hình biến môi trường `SEED_EXCEL_PATH`).
 
 ```bash
 # 1. Build và khởi động PostgreSQL 16, Backend (apps/api) và Frontend (apps/web)
 docker compose up --build -d
 
-# 2. Nạp dữ liệu chuẩn từ data/raw/0210.KTS Vietnam.xlsx vào PostgreSQL
+# 2. Nạp dữ liệu chuẩn từ data/raw/2012.KTS Vietnam.xlsx vào PostgreSQL
 docker compose exec backend python scripts/seed_from_excel.py
 ```
 
@@ -222,7 +222,7 @@ npm run dev
 | `JWT_SECRET_KEY` | Khóa bí mật JWT (bắt buộc đổi khi `production`) | Dev secret |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` / `REFRESH_TOKEN_EXPIRE_DAYS` | Thời hạn token | `120` phút / `7` ngày |
 | `FORECAST_START_YEAR` / `FORECAST_START_QUARTER` | Mốc gắn nhãn Dự phóng | `2026` / `3` |
-| `SEED_EXCEL_PATH` | Đường dẫn Excel cho `seed_from_excel.py` | `data/raw/0210.KTS Vietnam.xlsx` |
+| `SEED_EXCEL_PATH` | Đường dẫn Excel cho `seed_from_excel.py` | `data/raw/2012.KTS Vietnam.xlsx` |
 | `CORS_ORIGINS` | Danh sách origin được phép (JSON array) | `["http://localhost:3000","http://127.0.0.1:3000"]` |
 
 ### Frontend (`apps/web/.env.local`)

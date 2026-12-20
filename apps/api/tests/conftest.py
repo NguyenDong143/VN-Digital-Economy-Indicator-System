@@ -34,7 +34,7 @@ async def seeded_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Asyn
     async with test_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
-    excel_path = REPO_ROOT / "data" / "raw" / "0210.KTS Vietnam.xlsx"
+    excel_path = REPO_ROOT / "data" / "raw" / "2012.KTS Vietnam.xlsx"
     await seed_database(excel_path)
 
     async def override_get_db() -> AsyncGenerator[AsyncSession, None]:

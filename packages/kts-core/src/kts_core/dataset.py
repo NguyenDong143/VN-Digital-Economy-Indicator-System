@@ -47,15 +47,46 @@ PROVINCE_CODE_MAP: dict[str, str] = {
 PERIOD_COLUMNS: list[tuple[int, PeriodType, int, int]] = [
     (3, PeriodType.QUARTER, 2025, 1),
     (4, PeriodType.QUARTER, 2025, 2),
-    (5, PeriodType.QUARTER, 2025, 3),
-    (6, PeriodType.QUARTER, 2025, 4),
-    (7, PeriodType.YEAR, 2025, 0),
-    (8, PeriodType.QUARTER, 2026, 1),
-    (9, PeriodType.QUARTER, 2026, 2),
-    (10, PeriodType.QUARTER, 2026, 3),
-    (11, PeriodType.QUARTER, 2026, 4),
-    (12, PeriodType.YEAR, 2026, 0),
+    (6, PeriodType.QUARTER, 2025, 3),
+    (8, PeriodType.QUARTER, 2025, 4),
+    (9, PeriodType.YEAR, 2025, 0),
+    (10, PeriodType.QUARTER, 2026, 1),
+    (11, PeriodType.QUARTER, 2026, 2),
+    (13, PeriodType.QUARTER, 2026, 3),
+    (15, PeriodType.QUARTER, 2026, 4),
+    (16, PeriodType.YEAR, 2026, 0),
 ]
+
+
+def _extract_period_columns(ws_go: Any) -> list[tuple[int, PeriodType, int, int]]:
+    """Detect quarterly and annual columns dynamically from GO HH rows 1-2 (skipping cumulative 6/9-month cols)."""
+    cols: list[tuple[int, PeriodType, int, int]] = []
+    current_year: int | None = None
+    for col_idx in range(3, ws_go.max_column + 1):
+        r1 = ws_go.cell(1, col_idx).value
+        if isinstance(r1, (int, float)) and 2000 <= int(r1) <= 2100:
+            current_year = int(r1)
+        elif isinstance(r1, str):
+            for token in r1.split():
+                if token.isdigit() and 2000 <= int(token) <= 2100:
+                    current_year = int(token)
+                    break
+
+        r2 = ws_go.cell(2, col_idx).value
+        if current_year is None or r2 is None:
+            continue
+        label = str(r2).strip().upper()
+        if label == "Q1":
+            cols.append((col_idx, PeriodType.QUARTER, current_year, 1))
+        elif label == "Q2":
+            cols.append((col_idx, PeriodType.QUARTER, current_year, 2))
+        elif label == "Q3":
+            cols.append((col_idx, PeriodType.QUARTER, current_year, 3))
+        elif label == "Q4":
+            cols.append((col_idx, PeriodType.QUARTER, current_year, 4))
+        elif label in {"CẢ NĂM", "CA NAM"}:
+            cols.append((col_idx, PeriodType.YEAR, current_year, 0))
+    return cols
 
 
 def _to_dec(value: object) -> Decimal | None:
@@ -79,7 +110,7 @@ class ExcelDataset:
 
 
 def load_kts_excel_dataset(excel_path: Path) -> ExcelDataset:
-    """Parse 0210.KTS Vietnam.xlsx into structured Decimal dicts reusable by ETL, API tests, and notebooks."""
+    """Parse 2012.KTS Vietnam.xlsx into structured Decimal dicts reusable by ETL, API tests, and notebooks."""
     if not excel_path.exists():
         raise FileNotFoundError(f"Không tìm thấy file Excel chuẩn tại: {excel_path}")
 
@@ -135,7 +166,7 @@ def load_kts_excel_dataset(excel_path: Path) -> ExcelDataset:
     va_by_period: dict[tuple[PeriodType, int, int], dict[str, Decimal]] = {}
     tax_by_period: dict[tuple[PeriodType, int, int], Decimal] = {}
 
-    for col_idx, p_type, yr, qtr in PERIOD_COLUMNS:
+    for col_idx, p_type, yr, qtr in _extract_period_columns(ws_go):
         key = (p_type, yr, qtr)
         go_map: dict[str, Decimal] = {}
         va_map: dict[str, Decimal] = {}

@@ -33,8 +33,8 @@ async def test_national_quarterly_dashboard_and_zero_param_leakage(seeded_client
     assert body["is_forecast"] is False
     assert len(body["quarters"]) == 4
     assert body["annual"] is not None
-    assert abs(float(body["selected"]["kts"]["go_kts_total"]) - 2103708826.67) < 1.0
-    assert abs(float(body["selected"]["kts"]["scale_to_grdp_total"]) - 0.5972544) < 1e-4
+    assert abs(float(body["selected"]["kts"]["go_kts_total"]) - 2096115044.11) < 1.0
+    assert abs(float(body["selected"]["kts"]["scale_to_grdp_total"]) - 0.5915437) < 1e-4
 
 
 async def test_rbac_blocks_national_user_from_admin_and_allows_vn_input(seeded_client: AsyncClient) -> None:
@@ -401,7 +401,7 @@ async def test_login_email_case_insensitive_and_seed_password_sync(
 
     # Whitespace-padded SEED_ADMIN_PASSWORD in env must be stripped before hashing
     monkeypatch.setenv("SEED_ADMIN_PASSWORD", "  NewAdmin@456  \n")
-    excel_path = Path(__file__).resolve().parents[3] / "data" / "raw" / "0210.KTS Vietnam.xlsx"
+    excel_path = Path(__file__).resolve().parents[3] / "data" / "raw" / "2012.KTS Vietnam.xlsx"
     await seed_database(excel_path, if_empty=True)
 
     old_pw_resp = await seeded_client.post(

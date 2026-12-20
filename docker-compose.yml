@@ -34,7 +34,7 @@ services:
       db:
         condition: service_healthy
     volumes:
-      - "./data/raw/0210.KTS Vietnam.xlsx:/app/seed_data.xlsx:ro"
+      - "./data/raw/2012.KTS Vietnam.xlsx:/app/seed_data.xlsx:ro"
 
   frontend:
     build:

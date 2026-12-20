@@ -102,7 +102,31 @@ async def seed_database(excel_path: Path, if_empty: bool = False) -> bool:
                             updated = True
                 if updated:
                     await check_db.commit()
-                return False
+
+                # Auto-upgrade legacy 0210.KTS dataset to 2012.KTS if VN N1 Q2/2026 still matches 0210 exact value
+                n1_sec = (await check_db.execute(select(Sector).where(Sector.code == "N1"))).scalar_one_or_none()
+                legacy_0210_row = None
+                if vn_prov is not None and n1_sec is not None:
+                    legacy_0210_row = (
+                        await check_db.execute(
+                            select(MacroInput).where(
+                                MacroInput.province_id == vn_prov.id,
+                                MacroInput.sector_id == n1_sec.id,
+                                MacroInput.entry_type == EntryType.SECTOR,
+                                MacroInput.period_type == DbPeriodType.QUARTER,
+                                MacroInput.year == 2026,
+                                MacroInput.quarter == 2,
+                            )
+                        )
+                    ).scalar_one_or_none()
+                if (
+                    legacy_0210_row is not None
+                    and legacy_0210_row.go_value is not None
+                    and abs(Decimal(legacy_0210_row.go_value) - Decimal("1379694043.0249")) < Decimal("0.01")
+                ):
+                    print("[seed] Detected legacy 0210.KTS dataset; upgrading DB to 2012.KTS...")
+                else:
+                    return False
 
     dataset = load_kts_excel_dataset(excel_path)
 
@@ -256,10 +280,10 @@ def resolve_excel_path(cli_path: str | None = None) -> Path:
     container_default = Path("/app/seed_data.xlsx")
     if container_default.exists():
         return container_default
-    app_data_raw = Path("/app/data/raw/0210.KTS Vietnam.xlsx")
+    app_data_raw = Path("/app/data/raw/2012.KTS Vietnam.xlsx")
     if app_data_raw.exists():
         return app_data_raw
-    return REPO_ROOT / "data" / "raw" / "0210.KTS Vietnam.xlsx"
+    return REPO_ROOT / "data" / "raw" / "2012.KTS Vietnam.xlsx"
 
 
 if __name__ == "__main__":

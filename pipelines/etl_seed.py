@@ -25,7 +25,7 @@ def resolve_excel_path(cli_path: str | None = None) -> Path:
     container_default = Path("/app/seed_data.xlsx")
     if container_default.exists():
         return container_default
-    return REPO_ROOT / "data" / "raw" / "0210.KTS Vietnam.xlsx"
+    return REPO_ROOT / "data" / "raw" / "2012.KTS Vietnam.xlsx"
 
 
 def run_etl_to_processed(excel_path: Path, output_dir: Path | None = None) -> dict[str, Path]:
