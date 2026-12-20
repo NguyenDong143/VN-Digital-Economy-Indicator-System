@@ -20,7 +20,7 @@ export interface PeriodMeta {
 
 export function isForecastPeriod(year: number, periodType: PeriodType, quarter: number): boolean {
   if (year > 2026) return true;
-  if (year === 2026 && (periodType === "YEAR" || quarter >= 3)) return true;
+  if (year === 2026 && (periodType === "YEAR" || quarter >= 4)) return true;
   return false;
 }
 
