@@ -38,7 +38,7 @@ export default function MacroPage() {
   const uLabel = unitLabel(unit);
   const uShort = unitShortLabel(unit);
   const uTitle = unit === "TRILLION" ? "Nghìn tỷ VNĐ" : "Triệu VNĐ";
-  const moneyDigits = unit === "TRILLION" ? 2 : 0;
+  const moneyDigits = unit === "TRILLION" ? 6 : 6;
 
   const macroGoOption: EChartsOption = useMemo(() => {
     const prevByQ = new Map((data?.quarters_prev || []).map((q) => [q.quarter, q]));

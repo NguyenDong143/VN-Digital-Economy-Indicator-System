@@ -29,10 +29,15 @@ export function fmtMoney(
 ): string {
   if (millionValue === null || millionValue === undefined) return "—";
   const scaled = scaleMoneyValue(millionValue, unit);
-  const resolvedDigits = digits ?? (unit === "TRILLION" ? 2 : 0);
+  if (digits !== undefined) {
+    return new Intl.NumberFormat("vi-VN", {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    }).format(scaled);
+  }
   return new Intl.NumberFormat("vi-VN", {
-    minimumFractionDigits: resolvedDigits,
-    maximumFractionDigits: resolvedDigits,
+    minimumFractionDigits: unit === "TRILLION" ? 2 : 0,
+    maximumFractionDigits: unit === "TRILLION" ? 6 : 6,
   }).format(scaled);
 }
 

@@ -119,12 +119,16 @@ async def seed_database(excel_path: Path, if_empty: bool = False) -> bool:
                             )
                         )
                     ).scalar_one_or_none()
-                if (
-                    legacy_0210_row is not None
-                    and legacy_0210_row.go_value is not None
-                    and abs(Decimal(legacy_0210_row.go_value) - Decimal("1379694043.0249")) < Decimal("0.01")
-                ):
-                    print("[seed] Detected legacy 0210.KTS dataset; upgrading DB to 2012.KTS...")
+                existing_go_dec = Decimal(legacy_0210_row.go_value) if legacy_0210_row and legacy_0210_row.go_value is not None else None
+                needs_2012_upgrade = existing_go_dec is not None and (
+                    abs(existing_go_dec - Decimal("1379694043.0249")) < Decimal("0.01")
+                    or (
+                        abs(existing_go_dec - Decimal("1373690643.22756")) > Decimal("1e-7")
+                        and abs(existing_go_dec - Decimal("1373690643.2276")) < Decimal("1e-3")
+                    )
+                )
+                if needs_2012_upgrade:
+                    print("[seed] Detected legacy or 4-decimal macro_inputs; upgrading DB to full-precision 2012.KTS...")
                 else:
                     return False
 

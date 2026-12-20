@@ -25,7 +25,7 @@ export default function DashboardPage() {
   const uShort = unitShortLabel(unit);
   const uLong = unitLabel(unit);
   const uCsv = unitCsvName(unit);
-  const moneyDigits = unit === "TRILLION" ? 2 : 0;
+  const moneyDigits = unit === "TRILLION" ? 12 : 6;
 
   const quartersByNum = new Map((data?.quarters || []).map((q) => [q.quarter, q]));
   const prevQuartersByNum = new Map((data?.quarters_prev || []).map((q) => [q.quarter, q]));

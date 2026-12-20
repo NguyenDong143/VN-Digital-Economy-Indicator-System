@@ -87,8 +87,8 @@ class MacroInput(Base):
     period_type: Mapped[PeriodType] = mapped_column(Enum(PeriodType), default=PeriodType.YEAR)
     year: Mapped[int] = mapped_column(Integer, index=True)
     quarter: Mapped[int] = mapped_column(Integer, default=0)
-    go_value: Mapped[Decimal | None] = mapped_column(Numeric(22, 4), nullable=True)
-    va_value: Mapped[Decimal | None] = mapped_column(Numeric(22, 4), nullable=True)
+    go_value: Mapped[Decimal | None] = mapped_column(Numeric(28, 10), nullable=True)
+    va_value: Mapped[Decimal | None] = mapped_column(Numeric(28, 10), nullable=True)
     updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
