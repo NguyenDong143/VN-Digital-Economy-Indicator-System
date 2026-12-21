@@ -234,7 +234,7 @@ export default function DashboardPage() {
                 <div className="space-y-3 max-w-2xl">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-white/10 text-white border border-white/15">
-                      Việt Nam • {meta.label}
+                      {sel.province_name} • {meta.label}
                     </span>
                     {meta.isForecast ? (
                       <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-amber-400/15 text-amber-300 border border-amber-400/30">

@@ -118,16 +118,40 @@ async def seed_database(excel_path: Path, if_empty: bool = False) -> bool:
                             )
                         )
                     ).scalar_one_or_none()
+                n2_sec = (await check_db.execute(select(Sector).where(Sector.code == "N2"))).scalar_one_or_none()
+                n2_ict_row = None
+                if vn_prov is not None and n2_sec is not None:
+                    n2_ict_row = (
+                        await check_db.execute(
+                            select(IctSpendingParam).where(
+                                IctSpendingParam.province_id == vn_prov.id,
+                                IctSpendingParam.sector_id == n2_sec.id,
+                                IctSpendingParam.year == 2026,
+                            )
+                        )
+                    ).scalar_one_or_none()
+                existing_ict_dec = (
+                    Decimal(n2_ict_row.ict_national_rate)
+                    if n2_ict_row and n2_ict_row.ict_national_rate is not None
+                    else None
+                )
+                needs_param_precision_upgrade = existing_ict_dec is not None and (
+                    abs(existing_ict_dec - Decimal("1.1397023376434736")) > Decimal("1e-12")
+                    and abs(existing_ict_dec - Decimal("1.1397023376")) < Decimal("1e-8")
+                )
+
                 existing_go_dec = Decimal(legacy_0210_row.go_value) if legacy_0210_row and legacy_0210_row.go_value is not None else None
-                needs_2012_upgrade = existing_go_dec is not None and (
-                    abs(existing_go_dec - Decimal("1379694043.0249")) < Decimal("0.01")
-                    or (
-                        abs(existing_go_dec - Decimal("1373690643.22756")) > Decimal("1e-7")
-                        and abs(existing_go_dec - Decimal("1373690643.2276")) < Decimal("1e-3")
+                needs_2012_upgrade = needs_param_precision_upgrade or (
+                    existing_go_dec is not None and (
+                        abs(existing_go_dec - Decimal("1379694043.0249")) < Decimal("0.01")
+                        or (
+                            abs(existing_go_dec - Decimal("1373690643.22756")) > Decimal("1e-7")
+                            and abs(existing_go_dec - Decimal("1373690643.2276")) < Decimal("1e-3")
+                        )
                     )
                 )
                 if needs_2012_upgrade:
-                    print("[seed] Detected legacy or 4-decimal macro_inputs; upgrading DB to full-precision 2012.KTS...")
+                    print("[seed] Detected legacy or lower-precision dataset; upgrading DB to full-precision 2012.KTS...")
                 else:
                     return False
 

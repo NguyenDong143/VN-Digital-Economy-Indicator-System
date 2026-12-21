@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BarChart3,
   ChevronsLeft,
+  GitCompareArrows,
   KeyRound,
   LayoutDashboard,
   Lock,
@@ -17,8 +18,10 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { apiClient } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import { buildPeriodMeta, PERIOD_KEYS, PeriodKey, usePeriod } from "@/hooks/usePeriod";
+import { ProvinceOption } from "@/lib/types";
 import { PtitCrestSvg } from "@/components/layout/PtitLogos";
 
 interface NavItem {
@@ -33,6 +36,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/dashboard", label: "Tổng quan KTS Quý", group: "Phân tích & Báo cáo", icon: LayoutDashboard },
   { href: "/sectors", label: "Phân tích 22 Ngành", group: "Phân tích & Báo cáo", icon: BarChart3 },
   { href: "/macro", label: "Kinh tế Vĩ mô", group: "Phân tích & Báo cáo", icon: TrendingUp },
+  { href: "/compare", label: "So sánh Liên tỉnh", group: "Phân tích & Báo cáo", icon: GitCompareArrows },
   { href: "/data-entry", label: "Nhập liệu GO & VA", group: "Quản trị & Dữ liệu", icon: Table2 },
   { href: "/security", label: "Bảo mật & Mật khẩu", group: "Quản trị & Dữ liệu", icon: KeyRound },
   { href: "/admin/params", label: "Tham số Beta & ICT", group: "Quản trị & Dữ liệu", icon: SlidersHorizontal, adminOnly: true },
@@ -42,11 +46,14 @@ const NAV_ITEMS: NavItem[] = [
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, logout } = useAuth();
   const {
+    selectedProvince,
+    setSelectedProvince,
     selectedYear,
     setSelectedYear,
     availableYears,
     selectedPeriod,
     setSelectedPeriod,
+    forecastMap,
     unit,
     setUnit,
     meta,
@@ -54,10 +61,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [provinces, setProvinces] = useState<ProvinceOption[]>([]);
+
+  const isAdmin = user?.role === "LAB_ADMIN";
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    apiClient
+      .get<ProvinceOption[]>("/dashboard/provinces")
+      .then((res) => setProvinces(res.data))
+      .catch(() => {});
+  }, [isAdmin]);
 
   const yearOptions = Array.from(new Set([...availableYears, selectedYear, 2025, 2026])).sort((a, b) => a - b);
 
-  const isAdmin = user?.role === "LAB_ADMIN";
   const matchesNavItem = (item: NavItem) =>
     pathname === item.href ||
     pathname.startsWith(`${item.href}/`) ||
@@ -330,8 +347,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
 
-          {/* Unit Toggle + Year Selector + Segmented Period Selector */}
+          {/* Unit Toggle + Province Selector + Year Selector + Segmented Period Selector */}
           <div className="flex flex-wrap items-center gap-2 max-w-full">
+            {isAdmin && provinces.length > 0 ? (
+              <select
+                aria-label="Chọn đơn vị hành chính"
+                value={selectedProvince}
+                onChange={(e) => setSelectedProvince(e.target.value)}
+                className="px-3 py-2 rounded-xl text-xs font-bold bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4E89] focus:outline-none focus:border-[#2563A6] cursor-pointer max-w-[190px]"
+              >
+                {provinces.map((p) => (
+                  <option key={p.code} value={p.code}>
+                    {p.is_national ? "Việt Nam (Cả nước)" : p.name}
+                    {p.has_data ? "" : " (chưa có số)"}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              user?.province_name && (
+                <span className="px-3 py-2 rounded-xl text-xs font-bold bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4E89]">
+                  {user.province_name}
+                </span>
+              )
+            )}
+
             <div className="flex items-center bg-[#F1F5F9] p-1 rounded-xl border border-[#E6ECF4] text-xs">
               <button
                 type="button"
@@ -372,7 +411,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             <div className="flex items-center bg-[#F1F5F9] p-1 rounded-xl border border-[#E6ECF4] overflow-x-auto max-w-full">
               {PERIOD_KEYS.map((key: PeriodKey) => {
-                const pMeta = buildPeriodMeta(selectedYear, key);
+                const pMeta = buildPeriodMeta(selectedYear, key, forecastMap);
                 const active = selectedPeriod === key;
                 return (
                   <button

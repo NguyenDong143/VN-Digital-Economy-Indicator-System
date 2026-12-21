@@ -101,6 +101,14 @@ export interface NationalDashboardResponse {
   quarterly_series: NationalQuarterSlice[];
 }
 
+export interface DashboardCompareResponse {
+  period_type: PeriodType;
+  year: number;
+  quarter: number;
+  base: ProvinceDashboardItem;
+  targets: ProvinceDashboardItem[];
+}
+
 export interface TimeseriesPoint {
   label: string;
   year: number;
@@ -120,6 +128,11 @@ export interface ProvinceTimeseries {
   province_name: string;
   is_national: boolean;
   points: TimeseriesPoint[];
+}
+
+export interface DashboardTimeseriesResponse {
+  period_type: PeriodType;
+  series: ProvinceTimeseries[];
 }
 
 export interface SectorInputRow {

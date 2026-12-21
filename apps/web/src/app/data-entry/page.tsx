@@ -6,6 +6,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { RoleGuard } from "@/components/layout/RoleGuard";
 import { SectorInputTable } from "@/components/tables/SectorInputTable";
 import { useAuth } from "@/hooks/useAuth";
+import { usePeriod } from "@/hooks/usePeriod";
 import { useProvinceInput } from "@/hooks/useProvinceInput";
 import { invalidateDashboardCache } from "@/hooks/useDashboard";
 import { apiClient } from "@/lib/api";
@@ -68,11 +69,15 @@ function ForecastQuarterSummaryCard({ preview }: { preview: ForecastQuarterPrevi
 
 export default function DataEntryPage() {
   const { user } = useAuth();
-  const targetProvinceCode = user?.role === "LAB_ADMIN" ? "VN" : user?.province_code ?? null;
+  const { selectedProvince } = usePeriod();
+  const targetProvinceCode = user?.role === "LAB_ADMIN" ? selectedProvince : user?.province_code ?? null;
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [pendingExcelFile, setPendingExcelFile] = useState<File | null>(null);
   const [importPreview, setImportPreview] = useState<ExcelImportPreviewResponse | null>(null);
   const [importBusy, setImportBusy] = useState(false);
+  const [importCommitBusy, setImportCommitBusy] = useState(false);
+  const [importSuccessMsg, setImportSuccessMsg] = useState<string | null>(null);
   const [forecastBusy, setForecastBusy] = useState(false);
   const [forecastCommitBusy, setForecastCommitBusy] = useState(false);
   const [forecastPreview, setForecastPreview] = useState<AutoForecastResponse | null>(null);
@@ -102,9 +107,11 @@ export default function DataEntryPage() {
     if (!file) return;
     setImportBusy(true);
     setActionError(null);
+    setImportSuccessMsg(null);
     try {
-      const preview = await importExcel(file, true);
+      const preview = await importExcel(file, false);
       setImportPreview(preview);
+      setPendingExcelFile(preview.errors.length === 0 ? file : null);
     } catch (err: unknown) {
       const msg =
         (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
@@ -113,6 +120,27 @@ export default function DataEntryPage() {
     } finally {
       setImportBusy(false);
       e.target.value = "";
+    }
+  };
+
+  const handleConfirmImport = async () => {
+    if (!pendingExcelFile) return;
+    setImportCommitBusy(true);
+    setActionError(null);
+    try {
+      const res = await importExcel(pendingExcelFile, true);
+      setImportPreview(null);
+      setPendingExcelFile(null);
+      if (res.committed) {
+        setImportSuccessMsg("Import Excel thành công và đã cập nhật vào cơ sở dữ liệu!");
+      }
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
+        "Không thể lưu dữ liệu từ Excel.";
+      setActionError(msg);
+    } finally {
+      setImportCommitBusy(false);
     }
   };
 
@@ -285,23 +313,20 @@ export default function DataEntryPage() {
               </div>
             )}
 
-            {importPreview && (
-              <div
-                className={`p-3 rounded-xl border text-xs ${
-                  importPreview.errors.length > 0
-                    ? "bg-red-50 border-red-200 text-[#C81E25]"
-                    : "bg-emerald-50 border-emerald-200 text-emerald-700"
-                }`}
-              >
-                {importPreview.errors.length > 0 ? (
-                  <ul className="list-disc list-inside space-y-0.5">
-                    {importPreview.errors.map((err, i) => (
-                      <li key={i}>{err}</li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="font-semibold">Import Excel thành công và đã cập nhật vào cơ sở dữ liệu!</p>
-                )}
+            {importSuccessMsg && (
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-700 flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{importSuccessMsg}</span>
+              </div>
+            )}
+
+            {importPreview && importPreview.errors.length > 0 && (
+              <div className="p-3 rounded-xl border text-xs bg-red-50 border-red-200 text-[#C81E25]">
+                <ul className="list-disc list-inside space-y-0.5">
+                  {importPreview.errors.map((err, i) => (
+                    <li key={i}>{err}</li>
+                  ))}
+                </ul>
               </div>
             )}
 
@@ -324,6 +349,116 @@ export default function DataEntryPage() {
                 }}
               />
             )}
+          </div>
+        )}
+
+        {importPreview && importPreview.errors.length === 0 && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4">
+            <div className="bg-white rounded-2xl border border-[#E6ECF4] shadow-xl max-w-3xl w-full p-5 lg:p-6 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-extrabold text-[#0F172A]">
+                    Xem trước dữ liệu Import Excel ({importPreview.province_code} •{" "}
+                    {importPreview.period_type === "YEAR"
+                      ? `Năm ${importPreview.year}`
+                      : `Q${importPreview.quarter}/${importPreview.year}`}
+                    )
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Kiểm tra tổng hợp trước khi xác nhận ghi vào cơ sở dữ liệu.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImportPreview(null);
+                    setPendingExcelFile(null);
+                  }}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                <div className="rounded-xl border border-[#E6ECF4] bg-[#F8FAFC] p-3">
+                  <div className="text-[11px] text-slate-500">Tổng GO</div>
+                  <div className="font-bold text-[#0F172A] tabular-nums mt-0.5">
+                    {formatNumber(importPreview.total_go)}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-[#E6ECF4] bg-[#F8FAFC] p-3">
+                  <div className="text-[11px] text-slate-500">Tổng VA ngành</div>
+                  <div className="font-bold text-[#0F172A] tabular-nums mt-0.5">
+                    {formatNumber(importPreview.total_sector_va)}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-[#E6ECF4] bg-[#F8FAFC] p-3">
+                  <div className="text-[11px] text-slate-500">Thuế sản phẩm</div>
+                  <div className="font-bold text-[#0F172A] tabular-nums mt-0.5">
+                    {formatNumber(importPreview.product_tax)}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-[#E6ECF4] bg-[#F8FAFC] p-3">
+                  <div className="text-[11px] text-slate-500">Tổng GDP / GRDP</div>
+                  <div className="font-bold text-[#2563A6] tabular-nums mt-0.5">
+                    {formatNumber(importPreview.grdp_total)}
+                  </div>
+                </div>
+              </div>
+
+              {importPreview.warnings.length > 0 && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 space-y-0.5">
+                  {importPreview.warnings.map((w, idx) => (
+                    <div key={idx}>• {w}</div>
+                  ))}
+                </div>
+              )}
+
+              <div className="max-h-60 overflow-y-auto rounded-xl border border-[#E6ECF4]">
+                <table className="w-full text-xs">
+                  <thead className="bg-[#F8FAFC] text-slate-500 sticky top-0 border-b border-[#E6ECF4]">
+                    <tr>
+                      <th className="text-left px-3 py-2 font-bold">Mã</th>
+                      <th className="text-left px-3 py-2 font-bold">Ngành kinh tế</th>
+                      <th className="text-right px-3 py-2 font-bold">GO (Triệu VNĐ)</th>
+                      <th className="text-right px-3 py-2 font-bold">VA (Triệu VNĐ)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EEF2F6] tabular-nums">
+                    {importPreview.sectors.map((s) => (
+                      <tr key={s.sector_code}>
+                        <td className="px-3 py-1.5 font-bold text-[#0F172A]">{s.sector_code}</td>
+                        <td className="px-3 py-1.5 text-slate-700">{s.sector_name}</td>
+                        <td className="px-3 py-1.5 text-right">{formatNumber(s.go_value)}</td>
+                        <td className="px-3 py-1.5 text-right">{formatNumber(s.va_value)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImportPreview(null);
+                    setPendingExcelFile(null);
+                  }}
+                  className="px-4 py-2 rounded-lg text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  disabled={importCommitBusy}
+                  onClick={handleConfirmImport}
+                  className="px-4 py-2 rounded-lg text-xs font-bold text-white bg-[#C81E25] hover:bg-[#A6171D] cursor-pointer"
+                >
+                  {importCommitBusy ? "Đang ghi..." : "Xác nhận ghi vào CSDL"}
+                </button>
+              </div>
+            </div>
           </div>
         )}
 

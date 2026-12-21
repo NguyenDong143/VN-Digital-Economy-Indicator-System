@@ -62,21 +62,25 @@ async def list_provinces(
 
 @router.get("/national", response_model=NationalDashboardResponse)
 async def get_national_dashboard(
+    province_code: str = Query(default="VN"),
     period_type: PeriodType = Query(default=PeriodType.QUARTER),
     year: int = Query(default=2026, ge=2000, le=2100),
     quarter: int = Query(default=2, ge=0, le=4),
-    _: User = Depends(require_approved_user),
+    current_user: User = Depends(require_approved_user),
     db: AsyncSession = Depends(get_db),
 ) -> NationalDashboardResponse:
     if period_type == PeriodType.QUARTER and quarter not in (1, 2, 3, 4):
         raise HTTPException(status_code=400, detail="Khi chọn kỳ Quý, quarter phải từ 1 đến 4.")
     effective_quarter = 0 if period_type == PeriodType.YEAR else quarter
 
+    norm_code = province_code.strip().upper() or "VN"
+    assert_province_read_access(current_user, norm_code)
+
     vn_prov = (
-        await db.execute(select(Province).where(Province.code == "VN", Province.is_active.is_(True)))
+        await db.execute(select(Province).where(Province.code == norm_code, Province.is_active.is_(True)))
     ).scalar_one_or_none()
     if vn_prov is None:
-        raise HTTPException(status_code=404, detail="Không tìm thấy bản ghi Việt Nam (VN).")
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy đơn vị '{norm_code}'.")
 
     sectors = (
         await db.execute(select(Sector).where(Sector.is_active.is_(True)).order_by(Sector.display_order, Sector.id))

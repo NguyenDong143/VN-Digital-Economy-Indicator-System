@@ -24,9 +24,17 @@ export function isForecastPeriod(year: number, periodType: PeriodType, quarter: 
   return false;
 }
 
-export function buildPeriodMeta(year: number, key: PeriodKey): PeriodMeta {
+export function buildPeriodMeta(
+  year: number,
+  key: PeriodKey,
+  forecastMap?: Record<string, boolean>
+): PeriodMeta {
+  const mapKey = `${year}:${key}`;
   if (key === "FY") {
-    const isForecast = isForecastPeriod(year, "YEAR", 0);
+    const isForecast =
+      forecastMap && mapKey in forecastMap
+        ? forecastMap[mapKey]
+        : isForecastPeriod(year, "YEAR", 0);
     return {
       key,
       periodType: "YEAR",
@@ -38,7 +46,10 @@ export function buildPeriodMeta(year: number, key: PeriodKey): PeriodMeta {
     };
   }
   const quarter = Number(key.slice(1));
-  const isForecast = isForecastPeriod(year, "QUARTER", quarter);
+  const isForecast =
+    forecastMap && mapKey in forecastMap
+      ? forecastMap[mapKey]
+      : isForecastPeriod(year, "QUARTER", quarter);
   return {
     key,
     periodType: "QUARTER",
@@ -51,12 +62,16 @@ export function buildPeriodMeta(year: number, key: PeriodKey): PeriodMeta {
 }
 
 interface PeriodContextValue {
+  selectedProvince: string;
+  setSelectedProvince: (code: string) => void;
   selectedYear: number;
   setSelectedYear: (year: number) => void;
   availableYears: number[];
   setAvailableYears: (years: number[]) => void;
   selectedPeriod: PeriodKey;
   setSelectedPeriod: (key: PeriodKey) => void;
+  forecastMap: Record<string, boolean>;
+  setForecastMap: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
   unit: DisplayUnit;
   setUnit: (unit: DisplayUnit) => void;
   meta: PeriodMeta;
@@ -65,22 +80,31 @@ interface PeriodContextValue {
 const PeriodContext = createContext<PeriodContextValue | undefined>(undefined);
 
 export function PeriodProvider({ children }: { children: React.ReactNode }) {
+  const [selectedProvince, setSelectedProvince] = useState<string>("VN");
   const [selectedYear, setSelectedYear] = useState<number>(2026);
   const [availableYears, setAvailableYears] = useState<number[]>([2025, 2026]);
   const [selectedPeriod, setSelectedPeriod] = useState<PeriodKey>("Q2");
+  const [forecastMap, setForecastMap] = useState<Record<string, boolean>>({});
   const [unit, setUnit] = useState<DisplayUnit>("MILLION");
 
-  const meta = useMemo(() => buildPeriodMeta(selectedYear, selectedPeriod), [selectedYear, selectedPeriod]);
+  const meta = useMemo(
+    () => buildPeriodMeta(selectedYear, selectedPeriod, forecastMap),
+    [selectedYear, selectedPeriod, forecastMap]
+  );
 
   return (
     <PeriodContext.Provider
       value={{
+        selectedProvince,
+        setSelectedProvince,
         selectedYear,
         setSelectedYear,
         availableYears,
         setAvailableYears,
         selectedPeriod,
         setSelectedPeriod,
+        forecastMap,
+        setForecastMap,
         unit,
         setUnit,
         meta,
@@ -94,7 +118,7 @@ export function PeriodProvider({ children }: { children: React.ReactNode }) {
 export function usePeriod(): PeriodContextValue {
   const ctx = useContext(PeriodContext);
   if (!ctx) {
-    throw new Error("usePeriod must be used inside PeriodProvider");
+    throw new Error("usePeriod must be used within a PeriodProvider");
   }
   return ctx;
 }

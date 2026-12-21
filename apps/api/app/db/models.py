@@ -126,9 +126,9 @@ class DtiBetaParam(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     province_id: Mapped[int] = mapped_column(ForeignKey("provinces.id"), index=True)
     year: Mapped[int] = mapped_column(Integer, index=True)
-    dti_value: Mapped[Decimal | None] = mapped_column(Numeric(16, 10), nullable=True)
-    beta_vn_input: Mapped[Decimal | None] = mapped_column(Numeric(16, 10), nullable=True)
-    beta_calculated: Mapped[Decimal | None] = mapped_column(Numeric(16, 10), nullable=True)
+    dti_value: Mapped[Decimal | None] = mapped_column(Numeric(28, 16), nullable=True)
+    beta_vn_input: Mapped[Decimal | None] = mapped_column(Numeric(28, 16), nullable=True)
+    beta_calculated: Mapped[Decimal | None] = mapped_column(Numeric(28, 16), nullable=True)
 
     province: Mapped[Province] = relationship("Province")
 
@@ -144,9 +144,9 @@ class IctSpendingParam(Base):
     province_id: Mapped[int] = mapped_column(ForeignKey("provinces.id"), index=True)
     sector_id: Mapped[int] = mapped_column(ForeignKey("sectors.id"), index=True)
     year: Mapped[int] = mapped_column(Integer, index=True)
-    ict_national_rate: Mapped[Decimal | None] = mapped_column(Numeric(16, 10), nullable=True)
-    conversion_factor: Mapped[Decimal | None] = mapped_column(Numeric(16, 10), nullable=True)
-    ict_province_rate: Mapped[Decimal | None] = mapped_column(Numeric(16, 10), nullable=True)
+    ict_national_rate: Mapped[Decimal | None] = mapped_column(Numeric(28, 16), nullable=True)
+    conversion_factor: Mapped[Decimal | None] = mapped_column(Numeric(28, 16), nullable=True)
+    ict_province_rate: Mapped[Decimal | None] = mapped_column(Numeric(28, 16), nullable=True)
 
     province: Mapped[Province] = relationship("Province")
     sector: Mapped[Sector] = relationship("Sector")
