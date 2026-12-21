@@ -1,0 +1,15 @@
+name: Keep Render Backend Warm
+
+on:
+  schedule:
+    # Ping every 10 minutes to prevent Render Free tier 15-minute idle spin-down
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping-health:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Render API /health
+        run: |
+          curl -fsS --max-time 60 https://vn-kts-api.onrender.com/health

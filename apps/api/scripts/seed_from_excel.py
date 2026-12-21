@@ -28,7 +28,6 @@ from app.db.models import (
     UserRole,
 )
 from app.db.session import AsyncSessionLocal, engine
-from kts_core import load_kts_excel_dataset
 
 
 DEFAULT_SEED_PASSWORDS = {"Admin@123", "Vietnam@123"}
@@ -132,6 +131,7 @@ async def seed_database(excel_path: Path, if_empty: bool = False) -> bool:
                 else:
                     return False
 
+    from kts_core import load_kts_excel_dataset
     dataset = load_kts_excel_dataset(excel_path)
 
     async with AsyncSessionLocal() as db:
