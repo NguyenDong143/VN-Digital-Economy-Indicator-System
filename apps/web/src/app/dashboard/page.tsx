@@ -500,7 +500,7 @@ export default function DashboardPage() {
 
             {/* Bottom 2-Column Grid */}
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-              <div className="xl:col-span-5 bg-white rounded-[20px] border border-[#E6ECF4] shadow-[0_1px_3px_rgba(15,23,42,0.04),0_4px_14px_rgba(15,23,42,0.03)] p-5 lg:p-6 flex flex-col">
+              <div className="xl:col-span-4 bg-white rounded-[20px] border border-[#E6ECF4] shadow-[0_1px_3px_rgba(15,23,42,0.04),0_4px_14px_rgba(15,23,42,0.03)] p-5 lg:p-6 flex flex-col">
                 <div className="mb-4">
                   <h2 className="text-[15px] font-extrabold text-[#0F172A] tracking-tight">
                     Tỷ trọng GO KTS / Tổng GO (%)
@@ -512,7 +512,7 @@ export default function DashboardPage() {
                 <OverviewShareChart quarters={data.quarters} />
               </div>
 
-              <div className="xl:col-span-7 bg-white rounded-[20px] border border-[#E6ECF4] shadow-[0_1px_3px_rgba(15,23,42,0.04),0_4px_14px_rgba(15,23,42,0.03)] p-5 lg:p-6 flex flex-col">
+              <div className="xl:col-span-8 bg-white rounded-[20px] border border-[#E6ECF4] shadow-[0_1px_3px_rgba(15,23,42,0.04),0_4px_14px_rgba(15,23,42,0.03)] p-5 lg:p-6 flex flex-col">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                   <div>
                     <h2 className="text-[15px] font-extrabold text-[#0F172A] tracking-tight">
@@ -533,14 +533,14 @@ export default function DashboardPage() {
                 </div>
 
                 <div className="overflow-x-auto flex-1">
-                  <table className="w-full text-left border-collapse text-[13px]">
+                  <table className="w-full text-left border-collapse text-[11px]">
                     <thead>
-                      <tr className="border-b border-[#E6ECF4] text-slate-600 uppercase text-[11px] font-bold tracking-wider bg-[#F6F8FB]">
-                        <th className="py-3 px-3 rounded-tl-lg">Chỉ tiêu</th>
+                      <tr className="border-b border-[#E6ECF4] text-slate-600 uppercase text-[10.5px] font-bold tracking-wider bg-[#F6F8FB]">
+                        <th className="py-2.5 px-2.5 rounded-tl-lg">Chỉ tiêu</th>
                         {cols.map((col, idx) => (
                           <th
                             key={col.key}
-                            className={`py-3 ${idx === cols.length - 1 ? "px-3 font-bold text-[#0F172A] rounded-tr-lg" : "px-2"} text-right ${
+                            className={`py-2.5 whitespace-nowrap ${idx === cols.length - 1 ? "px-2.5 font-bold text-[#0F172A] rounded-tr-lg" : "px-1.5"} text-right ${
                               col.isForecast && idx < cols.length - 1 ? "text-amber-700" : ""
                             }`}
                           >
@@ -552,11 +552,11 @@ export default function DashboardPage() {
                     <tbody className="divide-y divide-slate-100">
                       {summaryRows.map((r) => (
                         <tr key={r.label} className={r.rowBg || "hover:bg-slate-50/80"}>
-                          <td className="py-2.5 px-3 font-medium text-[#0F172A]">{r.label}</td>
+                          <td className="py-2 px-2.5 font-medium text-[#0F172A] leading-snug">{r.label}</td>
                           {cols.map((col) => (
                             <td
                               key={col.key}
-                              className={`py-2.5 px-2 text-right tabular-nums ${
+                              className={`py-2 px-1.5 text-right tabular-nums whitespace-nowrap ${
                                 col.key === selectedPeriod ? "bg-[#EFF6FF]/70 font-bold" : ""
                               } ${r.cls === "text-slate-600" ? "text-[#334155]" : r.cls}`}
                             >

@@ -38,6 +38,11 @@ export function OverviewMixedChart({
     const firstForecastIdx = quarters.findIndex((q) => q.is_forecast);
     const lastForecastIdx = quarters.reduce((acc, q, idx) => (q.is_forecast ? idx : acc), -1);
     const hasForecastZone = firstForecastIdx !== -1 && lastForecastIdx >= firstForecastIdx;
+    const forecastLabel = hasForecastZone
+      ? firstForecastIdx === lastForecastIdx
+        ? `Vùng Dự phóng (Q${quarters[firstForecastIdx].quarter}*)`
+        : `Vùng Dự phóng (Q${quarters[firstForecastIdx].quarter}–Q${quarters[lastForecastIdx].quarter}*)`
+      : "";
 
     return {
       tooltip: {
@@ -59,7 +64,7 @@ export function OverviewMixedChart({
             <div style="display:flex;justify-content:space-between;gap:14px;margin-top:2px"><span style="color:#B45309;font-weight:600">Quy mô KTS / GDP:</span><b style="color:#B45309">${fmtPctFromRatio(q.kts.scale_to_grdp_total)}</b></div>`;
         },
       },
-      grid: { top: 48, left: 18, right: 18, bottom: 20, containLabel: true },
+      grid: { top: 56, left: 18, right: 18, bottom: 20, containLabel: true },
       xAxis: {
         type: "category",
         data: xLabels,
@@ -98,7 +103,7 @@ export function OverviewMixedChart({
           },
           max: (val) => {
             const span = Math.max(8, val.max - val.min);
-            return Math.ceil(val.max + span * 0.4);
+            return Math.ceil(val.max + span * 0.72);
           },
           axisLabel: { color: "#B45309", fontSize: 11.5, fontWeight: 600, formatter: "{value}%" },
           axisTick: { show: false },
@@ -129,7 +134,7 @@ export function OverviewMixedChart({
                   fontWeight: 700,
                   padding: [6, 0, 0, 0],
                 },
-                data: [[{ name: "Vùng Dự phóng (Q3–Q4*)", xAxis: xLabels[firstForecastIdx] }, { xAxis: xLabels[lastForecastIdx] }]],
+                data: [[{ name: forecastLabel, xAxis: xLabels[firstForecastIdx] }, { xAxis: xLabels[lastForecastIdx] }]],
               }
             : undefined,
           data: quarters.map((q) => ({
