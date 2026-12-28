@@ -10,6 +10,7 @@ import { useDashboard } from "@/hooks/useDashboard";
 import { PeriodKey, usePeriod } from "@/hooks/usePeriod";
 import {
   fmtMoney,
+  fmtMoneyExact,
   fmtPctFromRatio,
   scaleMoneyValue,
   toNumber,
@@ -25,7 +26,7 @@ export default function DashboardPage() {
   const uShort = unitShortLabel(unit);
   const uLong = unitLabel(unit);
   const uCsv = unitCsvName(unit);
-  const moneyDigits = unit === "TRILLION" ? 12 : 6;
+  const csvMoneyDigits = unit === "TRILLION" ? 12 : 6;
 
   const quartersByNum = new Map((data?.quarters || []).map((q) => [q.quarter, q]));
   const prevQuartersByNum = new Map((data?.quarters_prev || []).map((q) => [q.quarter, q]));
@@ -80,7 +81,7 @@ export default function DashboardPage() {
       csvKey: "GO KTS loi",
       unit: uCsv,
       valFn: (s) => fmtMoney(s.kts.go_kts_core, unit),
-      csvFn: (s) => scaleMoneyValue(s.kts.go_kts_core, unit).toFixed(moneyDigits),
+      csvFn: (s) => scaleMoneyValue(s.kts.go_kts_core, unit).toFixed(csvMoneyDigits),
     },
     {
       label: "GO KTS lan tỏa",
@@ -88,7 +89,7 @@ export default function DashboardPage() {
       csvKey: "GO KTS lan toa",
       unit: uCsv,
       valFn: (s) => fmtMoney(s.kts.go_kts_spillover, unit),
-      csvFn: (s) => scaleMoneyValue(s.kts.go_kts_spillover, unit).toFixed(moneyDigits),
+      csvFn: (s) => scaleMoneyValue(s.kts.go_kts_spillover, unit).toFixed(csvMoneyDigits),
     },
     {
       label: "GO KTS tổng",
@@ -97,7 +98,7 @@ export default function DashboardPage() {
       csvKey: "GO KTS tong",
       unit: uCsv,
       valFn: (s) => fmtMoney(s.kts.go_kts_total, unit),
-      csvFn: (s) => scaleMoneyValue(s.kts.go_kts_total, unit).toFixed(moneyDigits),
+      csvFn: (s) => scaleMoneyValue(s.kts.go_kts_total, unit).toFixed(csvMoneyDigits),
     },
     {
       label: "Tỷ trọng GO KTS lõi / Tổng GO (%)",
@@ -129,7 +130,7 @@ export default function DashboardPage() {
       csvKey: "Tong GO",
       unit: uCsv,
       valFn: (s) => fmtMoney(s.macro.total_go, unit),
-      csvFn: (s) => scaleMoneyValue(s.macro.total_go, unit).toFixed(moneyDigits),
+      csvFn: (s) => scaleMoneyValue(s.macro.total_go, unit).toFixed(csvMoneyDigits),
     },
     {
       label: "Quy mô KTS lõi / GDP (%)",
@@ -162,7 +163,7 @@ export default function DashboardPage() {
       csvKey: "Tong GDP (VA + Thue SP)",
       unit: uCsv,
       valFn: (s) => fmtMoney(s.macro.grdp, unit),
-      csvFn: (s) => scaleMoneyValue(s.macro.grdp, unit).toFixed(moneyDigits),
+      csvFn: (s) => scaleMoneyValue(s.macro.grdp, unit).toFixed(csvMoneyDigits),
     },
   ];
 
@@ -231,7 +232,7 @@ export default function DashboardPage() {
               <div className="pointer-events-none absolute left-1/3 -bottom-20 w-72 h-72 rounded-full bg-[#3B82C4]/20 blur-3xl" />
 
               <div className="relative z-10 flex flex-col xl:flex-row xl:items-center justify-between gap-6">
-                <div className="space-y-3 max-w-2xl">
+                <div className="space-y-3 max-w-2xl min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-white/10 text-white border border-white/15">
                       {sel.province_name} • {meta.label}
@@ -270,7 +271,8 @@ export default function DashboardPage() {
                     </div>
                     <div className="flex flex-wrap items-baseline gap-2.5 mt-1">
                       <span
-                        className={`tabular-nums font-extrabold text-white ${
+                        title={`${fmtMoneyExact(sel.kts.go_kts_total, unit)} ${uLong}`}
+                        className={`tabular-nums font-extrabold text-white break-words ${
                           unit === "MILLION"
                             ? "text-2xl sm:text-3xl xl:text-[34px]"
                             : "text-3xl sm:text-4xl xl:text-[42px]"
@@ -291,7 +293,7 @@ export default function DashboardPage() {
                 </div>
 
                 {/* Glassmorphic Breakdown Panel */}
-                <div className="xl:w-[400px] shrink-0 bg-white/[0.07] backdrop-blur-md rounded-2xl border border-white/15 p-4 space-y-3.5">
+                <div className="xl:w-[420px] shrink-0 min-w-0 bg-white/[0.07] backdrop-blur-md rounded-2xl border border-white/15 p-4 space-y-3.5">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold text-white">Phân bổ Lõi ICT vs Lan tỏa</span>
                     <span className="tabular-nums text-[11px] text-slate-300">100% GO KTS</span>
@@ -309,12 +311,17 @@ export default function DashboardPage() {
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
-                    <div className="p-3 rounded-xl bg-white/[0.06] border border-white/10">
+                    <div className="min-w-0 overflow-hidden p-3 rounded-xl bg-white/[0.06] border border-white/10">
                       <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-rose-300">
-                        <span className="w-2 h-2 rounded-full bg-rose-400" />
-                        Lõi ICT (2)
+                        <span className="w-2 h-2 rounded-full bg-rose-400 shrink-0" />
+                        <span className="truncate">Lõi ICT (2)</span>
                       </div>
-                      <div className="tabular-nums text-sm sm:text-[15px] font-bold text-white mt-1">
+                      <div
+                        title={`${fmtMoneyExact(sel.kts.go_kts_core, unit)} ${uLong}`}
+                        className={`tabular-nums font-bold text-white leading-tight break-words mt-1 ${
+                          unit === "MILLION" ? "text-[15px] sm:text-base" : "text-lg sm:text-xl"
+                        }`}
+                      >
                         {fmtMoney(sel.kts.go_kts_core, unit)}
                       </div>
                       <div className="tabular-nums text-[11px] text-slate-200 mt-0.5">
@@ -322,12 +329,17 @@ export default function DashboardPage() {
                       </div>
                     </div>
 
-                    <div className="p-3 rounded-xl bg-white/[0.06] border border-white/10">
+                    <div className="min-w-0 overflow-hidden p-3 rounded-xl bg-white/[0.06] border border-white/10">
                       <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-300">
-                        <span className="w-2 h-2 rounded-full bg-sky-400" />
-                        Lan tỏa (20)
+                        <span className="w-2 h-2 rounded-full bg-sky-400 shrink-0" />
+                        <span className="truncate">Lan tỏa (20)</span>
                       </div>
-                      <div className="tabular-nums text-sm sm:text-[15px] font-bold text-white mt-1">
+                      <div
+                        title={`${fmtMoneyExact(sel.kts.go_kts_spillover, unit)} ${uLong}`}
+                        className={`tabular-nums font-bold text-white leading-tight break-words mt-1 ${
+                          unit === "MILLION" ? "text-[15px] sm:text-base" : "text-lg sm:text-xl"
+                        }`}
+                      >
                         {fmtMoney(sel.kts.go_kts_spillover, unit)}
                       </div>
                       <div className="tabular-nums text-[11px] text-slate-200 mt-0.5">
@@ -400,16 +412,21 @@ export default function DashboardPage() {
               </div>
 
               {/* KPI 3: Tổng Sản lượng GO */}
-              <div className="kpi-card bg-white rounded-[18px] border border-[#E6ECF4] shadow-[0_1px_3px_rgba(15,23,42,0.04),0_4px_14px_rgba(15,23,42,0.03)] p-5">
+              <div className="kpi-card min-w-0 overflow-hidden bg-white rounded-[18px] border border-[#E6ECF4] shadow-[0_1px_3px_rgba(15,23,42,0.04),0_4px_14px_rgba(15,23,42,0.03)] p-5">
                 <div className="flex items-center justify-between mb-3">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
                     Tổng Sản lượng GO
                   </span>
-                  <div className="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center">
+                  <div className="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
                     <Building2 className="w-4 h-4" />
                   </div>
                 </div>
-                <div className="tabular-nums text-xl sm:text-[22px] font-bold text-[#0F172A] leading-snug">
+                <div
+                  title={`${fmtMoneyExact(sel.macro.total_go, unit)} ${uLong}`}
+                  className={`tabular-nums font-bold text-[#0F172A] leading-snug break-words ${
+                    unit === "MILLION" ? "text-base sm:text-[17px] xl:text-[18px]" : "text-xl sm:text-[22px]"
+                  }`}
+                >
                   {fmtMoney(sel.macro.total_go, unit)}{" "}
                   <span className="text-xs font-medium text-slate-500">{uShort}</span>
                 </div>
@@ -436,16 +453,21 @@ export default function DashboardPage() {
               </div>
 
               {/* KPI 4: Tổng GDP (VA + Thuế SP) */}
-              <div className="kpi-card bg-white rounded-[18px] border border-[#E6ECF4] shadow-[0_1px_3px_rgba(15,23,42,0.04),0_4px_14px_rgba(15,23,42,0.03)] p-5">
+              <div className="kpi-card min-w-0 overflow-hidden bg-white rounded-[18px] border border-[#E6ECF4] shadow-[0_1px_3px_rgba(15,23,42,0.04),0_4px_14px_rgba(15,23,42,0.03)] p-5">
                 <div className="flex items-center justify-between mb-3">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
                     Tổng GDP (VA + Thuế SP)
                   </span>
-                  <div className="w-8 h-8 rounded-xl bg-[#FFF1F2] text-[#C81E25] flex items-center justify-center">
+                  <div className="w-8 h-8 rounded-xl bg-[#FFF1F2] text-[#C81E25] flex items-center justify-center shrink-0">
                     <Activity className="w-4 h-4" />
                   </div>
                 </div>
-                <div className="tabular-nums text-xl sm:text-[22px] font-bold text-[#0F172A] leading-snug">
+                <div
+                  title={`${fmtMoneyExact(sel.macro.grdp, unit)} ${uLong}`}
+                  className={`tabular-nums font-bold text-[#0F172A] leading-snug break-words ${
+                    unit === "MILLION" ? "text-base sm:text-[17px] xl:text-[18px]" : "text-xl sm:text-[22px]"
+                  }`}
+                >
                   {fmtMoney(sel.macro.grdp, unit)}{" "}
                   <span className="text-xs font-medium text-slate-500">{uShort}</span>
                 </div>

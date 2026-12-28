@@ -37,7 +37,20 @@ export function fmtMoney(
   }
   return new Intl.NumberFormat("vi-VN", {
     minimumFractionDigits: unit === "TRILLION" ? 2 : 0,
-    maximumFractionDigits: unit === "TRILLION" ? 6 : 6,
+    maximumFractionDigits: unit === "TRILLION" ? 2 : 0,
+  }).format(scaled);
+}
+
+export function fmtMoneyExact(
+  millionValue: string | number | null | undefined,
+  unit: DisplayUnit = "MILLION",
+  maxDigits = 6
+): string {
+  if (millionValue === null || millionValue === undefined) return "—";
+  const scaled = scaleMoneyValue(millionValue, unit);
+  return new Intl.NumberFormat("vi-VN", {
+    minimumFractionDigits: unit === "TRILLION" ? 2 : 0,
+    maximumFractionDigits: maxDigits,
   }).format(scaled);
 }
 

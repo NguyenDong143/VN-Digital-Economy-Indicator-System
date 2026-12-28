@@ -11,6 +11,7 @@ import { useDashboard } from "@/hooks/useDashboard";
 import { usePeriod } from "@/hooks/usePeriod";
 import {
   fmtMoney,
+  fmtMoneyExact,
   fmtNum,
   fmtPctFromRatio,
   scaleMoneyValue,
@@ -38,7 +39,7 @@ export default function MacroPage() {
   const uLabel = unitLabel(unit);
   const uShort = unitShortLabel(unit);
   const uTitle = unit === "TRILLION" ? "Nghìn tỷ VNĐ" : "Triệu VNĐ";
-  const moneyDigits = unit === "TRILLION" ? 6 : 6;
+  const moneyDigits = unit === "TRILLION" ? 2 : 0;
 
   const macroGoOption: EChartsOption = useMemo(() => {
     const prevByQ = new Map((data?.quarters_prev || []).map((q) => [q.quarter, q]));
@@ -300,14 +301,14 @@ export default function MacroPage() {
         ) : (
           <div className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="kpi-card bg-white rounded-[18px] border border-[#E6ECF4] shadow-[0_1px_3px_rgba(15,23,42,0.04),0_4px_14px_rgba(15,23,42,0.03)] p-5">
+              <div className="kpi-card min-w-0 overflow-hidden bg-white rounded-[18px] border border-[#E6ECF4] shadow-[0_1px_3px_rgba(15,23,42,0.04),0_4px_14px_rgba(15,23,42,0.03)] p-5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     Tổng Sản lượng GO ({meta.short})
                   </div>
                   {sel.macro.go_growth_yoy !== null && (
                     <span
-                      className={`text-[11px] font-bold px-2 py-0.5 rounded-full tabular-nums ${
+                      className={`text-[11px] font-bold px-2 py-0.5 rounded-full tabular-nums shrink-0 ${
                         toNumber(sel.macro.go_growth_yoy) >= 0
                           ? "bg-emerald-50 text-emerald-700"
                           : "bg-[#FFF1F2] text-[#C81E25]"
@@ -319,14 +320,15 @@ export default function MacroPage() {
                   )}
                 </div>
                 <div
-                  className={`tabular-nums font-extrabold text-[#0F172A] mt-2.5 ${
-                    unit === "MILLION" ? "text-xl sm:text-2xl" : "text-2xl sm:text-3xl"
+                  title={`${fmtMoneyExact(sel.macro.total_go, unit)} ${uLabel}`}
+                  className={`tabular-nums font-extrabold text-[#0F172A] leading-tight break-words mt-2.5 ${
+                    unit === "MILLION" ? "text-lg sm:text-xl" : "text-2xl sm:text-3xl"
                   }`}
                 >
                   {fmtMoney(sel.macro.total_go, unit)}{" "}
                   <span className="text-xs font-sans font-medium text-slate-400">{uShort}</span>
                 </div>
-                <div className="text-xs text-slate-500 mt-2 tabular-nums">
+                <div className="text-xs text-slate-500 mt-2 tabular-nums break-words">
                   {sel.macro.total_go_prev !== null ? (
                     <>
                       Cùng kỳ {prevYear}:{" "}
@@ -340,14 +342,14 @@ export default function MacroPage() {
                 </div>
               </div>
 
-              <div className="kpi-card bg-white rounded-[18px] border border-[#E6ECF4] shadow-[0_1px_3px_rgba(15,23,42,0.04),0_4px_14px_rgba(15,23,42,0.03)] p-5">
+              <div className="kpi-card min-w-0 overflow-hidden bg-white rounded-[18px] border border-[#E6ECF4] shadow-[0_1px_3px_rgba(15,23,42,0.04),0_4px_14px_rgba(15,23,42,0.03)] p-5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     Tổng GDP (VA + Thuế SP) ({meta.short})
                   </div>
                   {sel.macro.grdp_growth_yoy !== null && (
                     <span
-                      className={`text-[11px] font-bold px-2 py-0.5 rounded-full tabular-nums ${
+                      className={`text-[11px] font-bold px-2 py-0.5 rounded-full tabular-nums shrink-0 ${
                         toNumber(sel.macro.grdp_growth_yoy) >= 0
                           ? "bg-[#EFF6FF] text-[#2563A6]"
                           : "bg-[#FFF1F2] text-[#C81E25]"
@@ -359,20 +361,21 @@ export default function MacroPage() {
                   )}
                 </div>
                 <div
-                  className={`tabular-nums font-extrabold text-[#0F172A] mt-2.5 ${
-                    unit === "MILLION" ? "text-xl sm:text-2xl" : "text-2xl sm:text-3xl"
+                  title={`${fmtMoneyExact(sel.macro.grdp, unit)} ${uLabel}`}
+                  className={`tabular-nums font-extrabold text-[#0F172A] leading-tight break-words mt-2.5 ${
+                    unit === "MILLION" ? "text-lg sm:text-xl" : "text-2xl sm:text-3xl"
                   }`}
                 >
                   {fmtMoney(sel.macro.grdp, unit)}{" "}
                   <span className="text-xs font-sans font-medium text-slate-400">{uShort}</span>
                 </div>
-                <div className="text-xs text-slate-500 mt-2 tabular-nums">
+                <div className="text-xs text-slate-500 mt-2 tabular-nums break-words">
                   {prevYear}: <b className="text-[#0F172A]">{fmtMoney(sel.macro.grdp_prev, unit)}</b> • Thuế SP:{" "}
                   <b className="text-[#0F172A]">{fmtMoney(sel.macro.product_tax, unit)}</b>
                 </div>
               </div>
 
-              <div className="kpi-card bg-white rounded-[18px] border border-[#E6ECF4] shadow-[0_1px_3px_rgba(15,23,42,0.04),0_4px_14px_rgba(15,23,42,0.03)] p-5">
+              <div className="kpi-card min-w-0 overflow-hidden bg-white rounded-[18px] border border-[#E6ECF4] shadow-[0_1px_3px_rgba(15,23,42,0.04),0_4px_14px_rgba(15,23,42,0.03)] p-5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     Hiệu quả tạo giá trị gia tăng (VA / GO)

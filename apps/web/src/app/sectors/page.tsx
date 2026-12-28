@@ -11,6 +11,7 @@ import { useDashboard } from "@/hooks/useDashboard";
 import { usePeriod } from "@/hooks/usePeriod";
 import {
   fmtMoney,
+  fmtMoneyExact,
   fmtPctFromRatio,
   shortSectorName,
   toNumber,
@@ -241,7 +242,7 @@ export default function SectorsAnalysisPage() {
           <div className="space-y-6">
             {/* Key Sector Insights Strip */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="kpi-card bg-white rounded-[18px] border border-[#E6ECF4] shadow-[0_1px_3px_rgba(15,23,42,0.04),0_4px_14px_rgba(15,23,42,0.03)] p-4 flex items-start gap-3.5">
+              <div className="kpi-card min-w-0 overflow-hidden bg-white rounded-[18px] border border-[#E6ECF4] shadow-[0_1px_3px_rgba(15,23,42,0.04),0_4px_14px_rgba(15,23,42,0.03)] p-4 flex items-start gap-3.5">
                 <div className="w-10 h-10 rounded-xl bg-[#FFF1F2] text-[#C81E25] flex items-center justify-center shrink-0">
                   <Award className="w-5 h-5" />
                 </div>
@@ -252,7 +253,12 @@ export default function SectorsAnalysisPage() {
                   <div className="text-sm font-extrabold text-[#0F172A] truncate mt-0.5">
                     {topCore ? `${topCore.code} · ${shortSectorName(topCore.name)}` : "—"}
                   </div>
-                  <div className="text-xs text-[#C81E25] font-bold tabular-nums mt-1">
+                  <div
+                    title={topCore ? `${fmtMoneyExact(topCore.go_kts, unit)} ${uLabel}` : undefined}
+                    className={`text-[#C81E25] font-bold tabular-nums break-words mt-1 ${
+                      unit === "MILLION" ? "text-[11px] sm:text-xs" : "text-xs"
+                    }`}
+                  >
                     {topCore ? fmtMoney(topCore.go_kts, unit) : "0"} {uShort}{" "}
                     <span className="text-slate-500 font-medium">
                       ({topCore ? fmtPctFromRatio(topCore.kts_structure_share) : "0%"} KTS)
@@ -261,7 +267,7 @@ export default function SectorsAnalysisPage() {
                 </div>
               </div>
 
-              <div className="kpi-card bg-white rounded-[18px] border border-[#E6ECF4] shadow-[0_1px_3px_rgba(15,23,42,0.04),0_4px_14px_rgba(15,23,42,0.03)] p-4 flex items-start gap-3.5">
+              <div className="kpi-card min-w-0 overflow-hidden bg-white rounded-[18px] border border-[#E6ECF4] shadow-[0_1px_3px_rgba(15,23,42,0.04),0_4px_14px_rgba(15,23,42,0.03)] p-4 flex items-start gap-3.5">
                 <div className="w-10 h-10 rounded-xl bg-[#EFF6FF] text-[#2563A6] flex items-center justify-center shrink-0">
                   <Factory className="w-5 h-5" />
                 </div>
@@ -272,7 +278,12 @@ export default function SectorsAnalysisPage() {
                   <div className="text-sm font-extrabold text-[#0F172A] truncate mt-0.5">
                     {topSpill ? `${topSpill.code} · ${shortSectorName(topSpill.name)}` : "—"}
                   </div>
-                  <div className="text-xs text-[#2563A6] font-bold tabular-nums mt-1">
+                  <div
+                    title={topSpill ? `${fmtMoneyExact(topSpill.go_kts, unit)} ${uLabel}` : undefined}
+                    className={`text-[#2563A6] font-bold tabular-nums break-words mt-1 ${
+                      unit === "MILLION" ? "text-[11px] sm:text-xs" : "text-xs"
+                    }`}
+                  >
                     {topSpill ? fmtMoney(topSpill.go_kts, unit) : "0"} {uShort}{" "}
                     <span className="text-slate-500 font-medium">
                       ({topSpill ? fmtPctFromRatio(topSpill.kts_structure_share) : "0%"} KTS)
@@ -281,7 +292,7 @@ export default function SectorsAnalysisPage() {
                 </div>
               </div>
 
-              <div className="kpi-card bg-white rounded-[18px] border border-[#E6ECF4] shadow-[0_1px_3px_rgba(15,23,42,0.04),0_4px_14px_rgba(15,23,42,0.03)] p-4 flex items-start gap-3.5">
+              <div className="kpi-card min-w-0 overflow-hidden bg-white rounded-[18px] border border-[#E6ECF4] shadow-[0_1px_3px_rgba(15,23,42,0.04),0_4px_14px_rgba(15,23,42,0.03)] p-4 flex items-start gap-3.5">
                 <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
                   <Zap className="w-5 h-5" />
                 </div>

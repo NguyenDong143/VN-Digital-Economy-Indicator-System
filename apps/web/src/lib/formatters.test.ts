@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { formatViNumberString, parseNumericInput } from "./formatters";
+import {
+  fmtMoney,
+  fmtMoneyExact,
+  formatViNumberString,
+  parseNumericInput,
+} from "./formatters";
 
 describe("parseNumericInput (vi-VN fixed convention)", () => {
   it("treats single dot as thousands separator", () => {
@@ -40,5 +45,28 @@ describe("parseNumericInput (vi-VN fixed convention)", () => {
     const formatted = formatViNumberString("1234567.89");
     expect(formatted).toBe("1.234.567,89");
     expect(parseNumericInput(formatted, false, true)).toBe("1234567.89");
+  });
+});
+
+describe("fmtMoney and fmtMoneyExact", () => {
+  it("formats MILLION with 0 decimal places by default", () => {
+    expect(fmtMoney("1586378907.472634", "MILLION")).toBe("1.586.378.907");
+    expect(fmtMoney(1000, "MILLION")).toBe("1.000");
+  });
+
+  it("formats TRILLION with 2 decimal places by default", () => {
+    expect(fmtMoney("1586378907.472634", "TRILLION")).toBe("1.586,38");
+    expect(fmtMoney("1000000000", "TRILLION")).toBe("1.000,00");
+  });
+
+  it("respects explicit digits override", () => {
+    expect(fmtMoney("1586378907.472634", "MILLION", 2)).toBe("1.586.378.907,47");
+    expect(fmtMoney("1586378907.472634", "TRILLION", 4)).toBe("1.586,3789");
+  });
+
+  it("preserves exact decimals in fmtMoneyExact for tooltips", () => {
+    expect(fmtMoneyExact("1586378907.472634", "MILLION")).toBe("1.586.378.907,472634");
+    expect(fmtMoneyExact("1586378907.472634", "TRILLION")).toBe("1.586,378907");
+    expect(fmtMoneyExact(null, "MILLION")).toBe("—");
   });
 });
