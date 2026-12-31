@@ -143,6 +143,15 @@ async def test_register_requires_approval_and_auto_forecast_protects_actuals(see
     assert approve_resp.status_code == 200
     assert approve_resp.json()["province_code"] == "VN"
 
+    # Old pre-approval token is revoked immediately after province assignment
+    assert (
+        await seeded_client.get("/api/v1/inputs/VN?period_type=QUARTER&year=2026&quarter=3", headers=headers)
+    ).status_code == 401
+
+    # Re-login to get a fresh token with updated token_version and VN access
+    token = await _login(seeded_client, "newanalyst@gso.gov.vn", "password123")
+    headers = {"Authorization": f"Bearer {token}"}
+
     # Now user can read/write VN inputs
     curr_q3 = (await seeded_client.get("/api/v1/inputs/VN?period_type=QUARTER&year=2026&quarter=3", headers=headers)).json()
     sectors_payload = []
@@ -452,30 +461,47 @@ async def test_p0_dashboard_read_access_by_role(seeded_client: AsyncClient) -> N
     )
     assert assign.status_code == 200
 
-    # 3. HCM user can read VN & HCM, but is blocked from HN
-    prov_list = await seeded_client.get("/api/v1/dashboard/provinces", headers=unapproved_headers)
+    # Old pre-approval token is revoked immediately after province assignment
+    assert (await seeded_client.get("/api/v1/dashboard/provinces", headers=unapproved_headers)).status_code == 401
+
+    # 3. Re-login; HCM user can read VN & HCM, but is blocked from HN
+    hcm_token = await _login(seeded_client, "unapproved_dash@example.com", "Password123!")
+    hcm_headers = {"Authorization": f"Bearer {hcm_token}"}
+    prov_list = await seeded_client.get("/api/v1/dashboard/provinces", headers=hcm_headers)
     assert prov_list.status_code == 200
     assert {p["code"] for p in prov_list.json()} == {"VN", "HCM"}
 
-    ok_cmp = await seeded_client.get("/api/v1/dashboard/compare?base=VN&targets=HCM", headers=unapproved_headers)
+    ok_cmp = await seeded_client.get("/api/v1/dashboard/compare?base=VN&targets=HCM", headers=hcm_headers)
     assert ok_cmp.status_code == 200
 
-    denied_cmp = await seeded_client.get("/api/v1/dashboard/compare?base=VN&targets=HN", headers=unapproved_headers)
+    denied_cmp = await seeded_client.get("/api/v1/dashboard/compare?base=VN&targets=HN", headers=hcm_headers)
     assert denied_cmp.status_code == 403
 
-    denied_ts = await seeded_client.get("/api/v1/dashboard/timeseries?codes=HN", headers=unapproved_headers)
+    denied_ts = await seeded_client.get("/api/v1/dashboard/timeseries?codes=HN", headers=hcm_headers)
     assert denied_ts.status_code == 403
 
 
 def test_p0_seed_password_uses_env_or_warns_without_crashing(monkeypatch) -> None:
+    import pytest
     from scripts.seed_from_excel import resolve_seed_password
 
+    # In production, missing or default weak passwords must hard-fail
     monkeypatch.setenv("ENVIRONMENT", "production")
     monkeypatch.delenv("SEED_ADMIN_PASSWORD", raising=False)
-    assert resolve_seed_password("SEED_ADMIN_PASSWORD", "Admin@123") == "Admin@123"
+    with pytest.raises(RuntimeError):
+        resolve_seed_password("SEED_ADMIN_PASSWORD", "Admin@123")
+
+    monkeypatch.setenv("SEED_ADMIN_PASSWORD", "Admin@123")
+    with pytest.raises(RuntimeError):
+        resolve_seed_password("SEED_ADMIN_PASSWORD", "Admin@123")
 
     monkeypatch.setenv("SEED_ADMIN_PASSWORD", "CustomPass123!")
     assert resolve_seed_password("SEED_ADMIN_PASSWORD", "Admin@123") == "CustomPass123!"
+
+    # In development, missing password warns and falls back to default
+    monkeypatch.setenv("ENVIRONMENT", "development")
+    monkeypatch.delenv("SEED_ADMIN_PASSWORD", raising=False)
+    assert resolve_seed_password("SEED_ADMIN_PASSWORD", "Admin@123") == "Admin@123"
 
 
 async def test_p0_product_tax_preserved_and_excel_vi_vn_parsing(seeded_client: AsyncClient) -> None:

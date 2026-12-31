@@ -38,36 +38,56 @@ async def verify_password_async(plain_password: str, hashed_password: str) -> bo
     return await asyncio.to_thread(verify_password, plain_password, hashed_password)
 
 
-def create_token(subject: str, role: str, province_code: str | None, token_type: str, expires_delta: timedelta) -> str:
+def create_token(
+    subject: str,
+    role: str,
+    province_code: str | None,
+    token_type: str,
+    expires_delta: timedelta,
+    token_version: int = 1,
+) -> str:
     now = datetime.now(timezone.utc)
     payload = {
         "sub": subject,
         "role": role,
         "province_code": province_code,
         "type": token_type,
+        "tv": token_version,
         "iat": now,
         "exp": now + expires_delta,
     }
     return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
 
 
-def create_access_token(email: str, role: UserRole, province_code: str | None) -> str:
+def create_access_token(
+    email: str,
+    role: UserRole,
+    province_code: str | None,
+    token_version: int = 1,
+) -> str:
     return create_token(
         subject=email,
         role=role.value,
         province_code=province_code,
         token_type="access",
         expires_delta=timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
+        token_version=token_version,
     )
 
 
-def create_refresh_token(email: str, role: UserRole, province_code: str | None) -> str:
+def create_refresh_token(
+    email: str,
+    role: UserRole,
+    province_code: str | None,
+    token_version: int = 1,
+) -> str:
     return create_token(
         subject=email,
         role=role.value,
         province_code=province_code,
         token_type="refresh",
         expires_delta=timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
+        token_version=token_version,
     )
 
 
@@ -100,7 +120,18 @@ async def get_current_user(
     )
     user = (await db.execute(stmt)).scalar_one_or_none()
     if user is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Tài khoản không tồn tại hoặc bị khóa.")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Tài khoản không tồn tại hoặc bị khóa.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    token_tv = payload.get("tv")
+    if not isinstance(token_tv, int) or isinstance(token_tv, bool) or token_tv != user.token_version:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Phiên đăng nhập đã hết hiệu lực hoặc bị thu hồi. Vui lòng đăng nhập lại.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     return user
 
 

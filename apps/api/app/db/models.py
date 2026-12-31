@@ -60,6 +60,7 @@ class User(Base):
     role: Mapped[UserRole] = mapped_column(Enum(UserRole), default=UserRole.PROVINCE_USER)
     province_id: Mapped[int | None] = mapped_column(ForeignKey("provinces.id"), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    token_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
 
     province: Mapped[Province | None] = relationship("Province")
 

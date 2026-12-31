@@ -89,6 +89,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = useCallback(() => {
+    const token = getStoredAccessToken();
+    if (token) {
+      apiClient
+        .post("/auth/logout", undefined, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+        .catch(() => {});
+    }
     clearAuthSession();
     invalidateDashboardCache();
     setUser(null);

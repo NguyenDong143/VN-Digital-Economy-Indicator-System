@@ -22,6 +22,12 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 120
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    AUTH_RATE_LIMIT_ENABLED: bool = True
+    AUTH_RATE_LIMIT_WINDOW_SECONDS: int = 60
+    AUTH_LOGIN_RATE_LIMIT: int = 10
+    AUTH_REGISTER_RATE_LIMIT: int = 5
+    AUTH_REFRESH_RATE_LIMIT: int = 30
+    AUTH_CHANGE_PASSWORD_RATE_LIMIT: int = 5
     FORECAST_START_YEAR: int = 2026
     FORECAST_START_QUARTER: int = 4
     CORS_ORIGINS: Annotated[list[str], NoDecode] = ["http://localhost:3000", "http://127.0.0.1:3000"]

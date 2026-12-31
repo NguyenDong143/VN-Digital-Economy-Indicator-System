@@ -13,6 +13,7 @@ for p in (str(API_DIR), str(KTS_CORE_SRC)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
+from app.core.rate_limit import reset_rate_limiter
 from app.db.models import Base
 from app.db.session import get_db
 from app.main import app
@@ -21,6 +22,7 @@ from scripts.seed_from_excel import seed_database
 
 @pytest.fixture
 async def seeded_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncGenerator[AsyncClient, None]:
+    reset_rate_limiter()
     db_file = tmp_path / "test_vn_kts.db"
     test_url = f"sqlite+aiosqlite:///{db_file.as_posix()}"
 
@@ -46,4 +48,5 @@ async def seeded_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Asyn
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         yield client
     app.dependency_overrides.clear()
+    reset_rate_limiter()
     await test_engine.dispose()

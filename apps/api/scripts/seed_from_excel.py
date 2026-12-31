@@ -30,21 +30,22 @@ from app.db.models import (
 from app.db.session import AsyncSessionLocal, engine
 
 
-DEFAULT_SEED_PASSWORDS = {"Admin@123", "Vietnam@123"}
+DEFAULT_SEED_PASSWORDS = {"Admin@123", "Vietnam@123", ""}
 
 
 def resolve_seed_password(env_var: str, default: str) -> str:
     env_pw = (os.getenv(env_var) or "").strip()
-    if env_pw:
-        return env_pw
     is_prod = os.getenv("ENVIRONMENT", "development").strip().lower() == "production"
     if is_prod:
-        print(
-            f"[seed] CẢNH BÁO BẢO MẬT: '{env_var}' chưa được cấu hình ở ENVIRONMENT=production; "
-            "đang dùng mật khẩu mặc định nếu cần tạo mới tài khoản."
-        )
-    else:
-        print(f"[seed] CẢNH BÁO: Đang dùng mật khẩu mặc định cho '{env_var}' (chỉ dùng cho dev).")
+        if not env_pw or env_pw in DEFAULT_SEED_PASSWORDS or len(env_pw) < 8:
+            raise RuntimeError(
+                f"[seed] LỖI BẢO MẬT PRODUCTION: '{env_var}' bắt buộc phải được cấu hình, "
+                "tối thiểu 8 ký tự và không được trùng mật khẩu mặc định yếu khi ENVIRONMENT=production."
+            )
+        return env_pw
+    if env_pw:
+        return env_pw
+    print(f"[seed] CẢNH BÁO: Đang dùng mật khẩu mặc định cho '{env_var}' (chỉ dùng cho dev).")
     return default
 
 
@@ -75,10 +76,10 @@ async def seed_database(excel_path: Path, if_empty: bool = False) -> bool:
                     ),
                 )
                 for email, env_var, default_pw, full_name, role in seeded_accounts:
-                    effective_pw = resolve_seed_password(env_var, default_pw)
                     env_pw = (os.getenv(env_var) or "").strip()
                     usr = (await check_db.execute(select(User).where(User.email == email))).scalar_one_or_none()
                     if usr is None:
+                        effective_pw = resolve_seed_password(env_var, default_pw)
                         check_db.add(
                             User(
                                 email=email,
@@ -96,7 +97,8 @@ async def seed_database(excel_path: Path, if_empty: bool = False) -> bool:
                             usr.is_active = True
                             updated = True
                         if env_pw and not verify_password(env_pw, usr.hashed_password):
-                            usr.hashed_password = hash_password(env_pw)
+                            validated_pw = resolve_seed_password(env_var, default_pw)
+                            usr.hashed_password = hash_password(validated_pw)
                             print(f"[seed] Synced password for '{email}' from env var '{env_var}'.")
                             updated = True
                 if updated:

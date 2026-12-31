@@ -82,7 +82,8 @@ apiClient.interceptors.response.use(
     const isAuthEndpoint =
       original?.url?.includes("/auth/login") ||
       original?.url?.includes("/auth/register") ||
-      original?.url?.includes("/auth/refresh");
+      original?.url?.includes("/auth/refresh") ||
+      original?.url?.includes("/auth/logout");
     if (error.response?.status === 401 && original && !original._retry && !isAuthEndpoint) {
       original._retry = true;
       refreshPromise = refreshPromise || refreshAccessToken().finally(() => {

@@ -434,6 +434,10 @@ async def update_user_access(
         if payload.role is not None and payload.role != UserRole.LAB_ADMIN:
             raise HTTPException(status_code=400, detail="Không thể tự hạ quyền quản trị của chính bạn.")
 
+    old_is_active = user.is_active
+    old_role = user.role
+    old_province_id = user.province_id
+
     if payload.clear_province:
         user.province_id = None
         user.province = None
@@ -455,6 +459,13 @@ async def update_user_access(
         user.role = payload.role
     if payload.is_active is not None:
         user.is_active = payload.is_active
+
+    if (
+        (old_is_active and not user.is_active)
+        or (user.role != old_role)
+        or (user.province_id != old_province_id)
+    ):
+        user.token_version = (user.token_version or 1) + 1
 
     await db.commit()
     refreshed = (

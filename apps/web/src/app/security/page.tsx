@@ -5,7 +5,8 @@ import { CheckCircle2, Eye, EyeOff, KeyRound, ShieldCheck } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { RoleGuard } from "@/components/layout/RoleGuard";
 import { useAuth } from "@/hooks/useAuth";
-import { apiClient } from "@/lib/api";
+import { apiClient, storeAuthSession } from "@/lib/api";
+import { User } from "@/lib/types";
 
 export default function SecurityPage() {
   const { user } = useAuth();
@@ -42,10 +43,19 @@ export default function SecurityPage() {
 
     setIsSubmitting(true);
     try {
-      const res = await apiClient.post<{ status: string; message: string }>("/auth/change-password", {
+      const res = await apiClient.post<{
+        status: string;
+        message: string;
+        access_token?: string;
+        refresh_token?: string;
+        user?: User;
+      }>("/auth/change-password", {
         current_password: currentPassword,
         new_password: newPassword,
       });
+      if (res.data.access_token && res.data.refresh_token) {
+        storeAuthSession(res.data.access_token, res.data.refresh_token, res.data.user ?? user);
+      }
       setMessage(res.data.message || "Đã đổi mật khẩu thành công.");
       setCurrentPassword("");
       setNewPassword("");

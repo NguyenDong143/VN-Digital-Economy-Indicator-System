@@ -42,3 +42,12 @@ class ChangePasswordRequest(BaseModel):
 class ChangePasswordResponse(BaseModel):
     status: str = "ok"
     message: str
+    access_token: str | None = None
+    refresh_token: str | None = None
+    token_type: str | None = None
+    user: UserOut | None = None
+
+
+class LogoutResponse(BaseModel):
+    status: str = "ok"
+    message: str
