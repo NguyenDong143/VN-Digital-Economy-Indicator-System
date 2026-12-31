@@ -3,6 +3,7 @@
 import React, { useMemo } from "react";
 import type { EChartsOption } from "echarts";
 import { EChartWrapper } from "@/components/charts/EChartWrapper";
+import { escapeHtml } from "@/lib/security";
 import { NationalQuarterSlice } from "@/lib/types";
 import {
   DisplayUnit,
@@ -57,11 +58,11 @@ export function OverviewMixedChart({
           const tag = q.is_forecast
             ? '<span style="color:#B45309;font-weight:600">(Dự phóng)</span>'
             : '<span style="color:#059669;font-weight:600">(Thực tế)</span>';
-          return `<div style="font-weight:700;color:#0F172A;margin-bottom:6px">Quý ${q.quarter} / ${q.year} ${tag}</div>
-            <div style="display:flex;justify-content:space-between;gap:14px"><span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#D93848;margin-right:6px"></span>GO KTS Lõi:</span><b>${fmtMoney(q.kts.go_kts_core, unit)} ${uLabel}</b></div>
-            <div style="display:flex;justify-content:space-between;gap:14px"><span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#3B82C4;margin-right:6px"></span>GO KTS Lan tỏa:</span><b>${fmtMoney(q.kts.go_kts_spillover, unit)} ${uLabel}</b></div>
-            <div style="display:flex;justify-content:space-between;gap:14px;margin-top:4px;padding-top:4px;border-top:1px solid #E2E8F0"><span>GO KTS Tổng:</span><b>${fmtMoney(q.kts.go_kts_total, unit)} ${uLabel}</b></div>
-            <div style="display:flex;justify-content:space-between;gap:14px;margin-top:2px"><span style="color:#B45309;font-weight:600">Quy mô KTS / GDP:</span><b style="color:#B45309">${fmtPctFromRatio(q.kts.scale_to_grdp_total)}</b></div>`;
+          return `<div style="font-weight:700;color:#0F172A;margin-bottom:6px">Quý ${escapeHtml(String(q.quarter))} / ${escapeHtml(String(q.year))} ${tag}</div>
+            <div style="display:flex;justify-content:space-between;gap:14px"><span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#D93848;margin-right:6px"></span>GO KTS Lõi:</span><b>${escapeHtml(fmtMoney(q.kts.go_kts_core, unit))} ${escapeHtml(uLabel)}</b></div>
+            <div style="display:flex;justify-content:space-between;gap:14px"><span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#3B82C4;margin-right:6px"></span>GO KTS Lan tỏa:</span><b>${escapeHtml(fmtMoney(q.kts.go_kts_spillover, unit))} ${escapeHtml(uLabel)}</b></div>
+            <div style="display:flex;justify-content:space-between;gap:14px;margin-top:4px;padding-top:4px;border-top:1px solid #E2E8F0"><span>GO KTS Tổng:</span><b>${escapeHtml(fmtMoney(q.kts.go_kts_total, unit))} ${escapeHtml(uLabel)}</b></div>
+            <div style="display:flex;justify-content:space-between;gap:14px;margin-top:2px"><span style="color:#B45309;font-weight:600">Quy mô KTS / GDP:</span><b style="color:#B45309">${escapeHtml(fmtPctFromRatio(q.kts.scale_to_grdp_total))}</b></div>`;
         },
       },
       grid: { top: 56, left: 18, right: 18, bottom: 20, containLabel: true },

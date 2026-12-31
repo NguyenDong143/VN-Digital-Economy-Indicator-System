@@ -18,6 +18,7 @@ import {
   unitLabel,
   unitShortLabel,
 } from "@/lib/formatters";
+import { escapeHtml } from "@/lib/security";
 import { SectorMetric } from "@/lib/types";
 
 type SortKey =
@@ -84,9 +85,9 @@ export default function SectorsAnalysisPage() {
           const idx = (params as { dataIndex: number }).dataIndex;
           const item = slices[idx];
           if (!item) return "";
-          return `<div style="font-weight:700;color:#0F172A;margin-bottom:4px">${item.name}</div>
-            <div>Tỷ trọng: <b style="color:${item.color}">${fmtShare(item.value)}</b></div>
-            <div>GO KTS: <b>${fmtMoney(item.raw, unit)} ${uLabel}</b></div>`;
+          return `<div style="font-weight:700;color:#0F172A;margin-bottom:4px">${escapeHtml(item.name)}</div>
+            <div>Tỷ trọng: <b style="color:${item.color}">${escapeHtml(fmtShare(item.value))}</b></div>
+            <div>GO KTS: <b>${escapeHtml(fmtMoney(item.raw, unit))} ${escapeHtml(uLabel)}</b></div>`;
         },
       },
       legend: {
@@ -157,9 +158,9 @@ export default function SectorsAnalysisPage() {
           const arr = Array.isArray(params) ? params : [params];
           const item = list[(arr[0] as { dataIndex: number }).dataIndex];
           if (!item) return "";
-          return `<div style="font-weight:700;color:#0F172A;margin-bottom:4px">${item.name}</div>
-            <div>Mức độ số hóa: <b style="color:#059669">${fmtPctFromRatio(item.kts_in_sector_go)}</b></div>
-            <div>GO KTS: <b>${fmtMoney(item.go_kts, unit)} ${uLabel}</b></div>`;
+          return `<div style="font-weight:700;color:#0F172A;margin-bottom:4px">${escapeHtml(item.name)}</div>
+            <div>Mức độ số hóa: <b style="color:#059669">${escapeHtml(fmtPctFromRatio(item.kts_in_sector_go))}</b></div>
+            <div>GO KTS: <b>${escapeHtml(fmtMoney(item.go_kts, unit))} ${escapeHtml(uLabel)}</b></div>`;
         },
       },
       grid: { top: 10, left: 10, right: 64, bottom: 10, containLabel: true },

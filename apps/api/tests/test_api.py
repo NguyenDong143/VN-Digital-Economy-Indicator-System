@@ -114,7 +114,7 @@ async def test_register_requires_approval_and_auto_forecast_protects_actuals(see
         json={
             "full_name": "Chuyên viên mới",
             "email": "newanalyst@gso.gov.vn",
-            "password": "password123",
+            "password": "Analyst@2026#Strong",
             "role": "LAB_ADMIN",
         },
     )
@@ -149,7 +149,7 @@ async def test_register_requires_approval_and_auto_forecast_protects_actuals(see
     ).status_code == 401
 
     # Re-login to get a fresh token with updated token_version and VN access
-    token = await _login(seeded_client, "newanalyst@gso.gov.vn", "password123")
+    token = await _login(seeded_client, "newanalyst@gso.gov.vn", "Analyst@2026#Strong")
     headers = {"Authorization": f"Bearer {token}"}
 
     # Now user can read/write VN inputs
@@ -591,13 +591,13 @@ async def test_change_password_success_and_validation(seeded_client: AsyncClient
     )
     assert wrong_curr.status_code == 400
 
-    # Same password as current
-    same_pw = await seeded_client.post(
+    # Legacy weak password (< 12 chars) rejected by strong password policy
+    weak_same_pw = await seeded_client.post(
         "/api/v1/auth/change-password",
         json={"current_password": "Vietnam@123", "new_password": "Vietnam@123"},
         headers=headers,
     )
-    assert same_pw.status_code == 400
+    assert weak_same_pw.status_code == 422
 
     # Valid change
     ok = await seeded_client.post(
@@ -607,6 +607,15 @@ async def test_change_password_success_and_validation(seeded_client: AsyncClient
     )
     assert ok.status_code == 200
     assert ok.json()["status"] == "ok"
+
+    # Same strong password as current is rejected with 400
+    new_headers = {"Authorization": f"Bearer {ok.json()['access_token']}"}
+    same_pw = await seeded_client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": "NewPassword@2026", "new_password": "NewPassword@2026"},
+        headers=new_headers,
+    )
+    assert same_pw.status_code == 400
 
     # Old password no longer works, new password works
     old_login = await seeded_client.post(

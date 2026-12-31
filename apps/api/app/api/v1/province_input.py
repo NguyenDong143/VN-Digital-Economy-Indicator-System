@@ -18,7 +18,12 @@ from app.schemas.inputs import (
     SectorInputRow,
     TaxInputMode,
 )
-from app.services.excel_io import PRODUCT_TAX_CODE, build_input_template_xlsx, parse_input_excel
+from app.services.excel_io import (
+    PRODUCT_TAX_CODE,
+    build_input_template_xlsx,
+    parse_input_excel,
+    read_and_validate_excel_upload,
+)
 from kts_core import KtsCalculationEngine
 
 router = APIRouter(prefix="/inputs", tags=["Province Inputs & Excel IO"])
@@ -598,7 +603,7 @@ async def import_province_excel(
     if period_type == PeriodType.QUARTER and effective_quarter not in (1, 2, 3, 4):
         raise HTTPException(status_code=400, detail="quarter phải từ 1 đến 4.")
 
-    file_bytes = await file.read()
+    file_bytes = await read_and_validate_excel_upload(file)
     sectors = await _get_active_sectors(db)
     sector_dicts = [{"code": s.code, "name": s.name, "is_core_ict": s.is_core_ict} for s in sectors]
     parsed, product_tax, has_tax_row, errors, warnings = parse_input_excel(file_bytes, sector_dicts)

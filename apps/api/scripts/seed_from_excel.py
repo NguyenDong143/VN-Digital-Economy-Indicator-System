@@ -49,11 +49,21 @@ def resolve_seed_password(env_var: str, default: str) -> str:
     return default
 
 
-async def seed_database(excel_path: Path, if_empty: bool = False) -> bool:
+async def seed_database(
+    excel_path: Path,
+    if_empty: bool = False,
+    force_reset: bool = False,
+) -> bool:
+    is_prod = os.getenv("ENVIRONMENT", "development").strip().lower() == "production"
+    if force_reset and is_prod:
+        raise RuntimeError(
+            "[seed] LỖI BẢO MẬT PRODUCTION: Không được phép chạy --force-reset khi ENVIRONMENT=production."
+        )
+
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
-    if if_empty:
+    if if_empty and not force_reset:
         async with AsyncSessionLocal() as check_db:
             existing_prov = (await check_db.execute(select(Province.id).limit(1))).scalar_one_or_none()
             if existing_prov is not None:
@@ -103,68 +113,18 @@ async def seed_database(excel_path: Path, if_empty: bool = False) -> bool:
                             updated = True
                 if updated:
                     await check_db.commit()
-
-                # Auto-upgrade legacy 0210.KTS dataset to 2012.KTS if VN N1 Q2/2026 still matches 0210 exact value
-                n1_sec = (await check_db.execute(select(Sector).where(Sector.code == "N1"))).scalar_one_or_none()
-                legacy_0210_row = None
-                if vn_prov is not None and n1_sec is not None:
-                    legacy_0210_row = (
-                        await check_db.execute(
-                            select(MacroInput).where(
-                                MacroInput.province_id == vn_prov.id,
-                                MacroInput.sector_id == n1_sec.id,
-                                MacroInput.entry_type == EntryType.SECTOR,
-                                MacroInput.period_type == DbPeriodType.QUARTER,
-                                MacroInput.year == 2026,
-                                MacroInput.quarter == 2,
-                            )
-                        )
-                    ).scalar_one_or_none()
-                n2_sec = (await check_db.execute(select(Sector).where(Sector.code == "N2"))).scalar_one_or_none()
-                n2_ict_row = None
-                if vn_prov is not None and n2_sec is not None:
-                    n2_ict_row = (
-                        await check_db.execute(
-                            select(IctSpendingParam).where(
-                                IctSpendingParam.province_id == vn_prov.id,
-                                IctSpendingParam.sector_id == n2_sec.id,
-                                IctSpendingParam.year == 2026,
-                            )
-                        )
-                    ).scalar_one_or_none()
-                existing_ict_dec = (
-                    Decimal(n2_ict_row.ict_national_rate)
-                    if n2_ict_row and n2_ict_row.ict_national_rate is not None
-                    else None
-                )
-                needs_param_precision_upgrade = existing_ict_dec is not None and (
-                    abs(existing_ict_dec - Decimal("1.1397023376434736")) > Decimal("1e-12")
-                    and abs(existing_ict_dec - Decimal("1.1397023376")) < Decimal("1e-8")
-                )
-
-                existing_go_dec = Decimal(legacy_0210_row.go_value) if legacy_0210_row and legacy_0210_row.go_value is not None else None
-                needs_2012_upgrade = needs_param_precision_upgrade or (
-                    existing_go_dec is not None and (
-                        abs(existing_go_dec - Decimal("1379694043.0249")) < Decimal("0.01")
-                        or (
-                            abs(existing_go_dec - Decimal("1373690643.22756")) > Decimal("1e-7")
-                            and abs(existing_go_dec - Decimal("1373690643.2276")) < Decimal("1e-3")
-                        )
-                    )
-                )
-                if needs_2012_upgrade:
-                    print("[seed] Detected legacy or lower-precision dataset; upgrading DB to full-precision 2012.KTS...")
-                else:
-                    return False
+                return False
 
     from kts_core import load_kts_excel_dataset
     dataset = load_kts_excel_dataset(excel_path)
 
     async with AsyncSessionLocal() as db:
-        await db.execute(delete(MacroInput))
-        await db.execute(delete(IctSpendingParam))
-        await db.execute(delete(DtiBetaParam))
-        await db.execute(delete(User))
+        if force_reset:
+            print("[seed] CẢNH BÁO: Đang xóa toàn bộ dữ liệu cũ do truyền --force-reset (chỉ dùng cho dev).")
+            await db.execute(delete(MacroInput))
+            await db.execute(delete(IctSpendingParam))
+            await db.execute(delete(DtiBetaParam))
+            await db.execute(delete(User))
 
         # 1. Provinces (VN + 34 provinces for DTI/Beta reference)
         provinces_by_code = {p.code: p for p in (await db.execute(select(Province))).scalars().all()}
@@ -324,9 +284,16 @@ if __name__ == "__main__":
         action="store_true",
         help="Only seed when the provinces table is empty (safe for cloud restarts).",
     )
+    parser.add_argument(
+        "--force-reset",
+        action="store_true",
+        help="DANGER (dev only): wipe MacroInput/Params/Users before re-seeding. Blocked in production.",
+    )
     args = parser.parse_args()
     default_excel = resolve_excel_path(args.excel)
-    seeded = asyncio.run(seed_database(default_excel, if_empty=args.if_empty))
+    seeded = asyncio.run(
+        seed_database(default_excel, if_empty=args.if_empty, force_reset=args.force_reset)
+    )
     if seeded:
         print("Seed completed successfully from:", default_excel)
     else:

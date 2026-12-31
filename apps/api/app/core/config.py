@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     AUTH_REGISTER_RATE_LIMIT: int = 5
     AUTH_REFRESH_RATE_LIMIT: int = 30
     AUTH_CHANGE_PASSWORD_RATE_LIMIT: int = 5
+    TRUSTED_PROXY_HOPS: int = 1
+    BCRYPT_ROUNDS: int = 12
+    DB_SSL_MODE: str = ""
     FORECAST_START_YEAR: int = 2026
     FORECAST_START_QUARTER: int = 4
     CORS_ORIGINS: Annotated[list[str], NoDecode] = ["http://localhost:3000", "http://127.0.0.1:3000"]
@@ -64,10 +67,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_secret(self) -> "Settings":
-        if self.ENVIRONMENT.lower() == "production" and (
-            not self.JWT_SECRET_KEY or self.JWT_SECRET_KEY in DEFAULT_INSECURE_JWT_SECRETS
-        ):
-            raise ValueError("JWT_SECRET_KEY phải được cấu hình bảo mật khi ENVIRONMENT=production.")
+        if self.ENVIRONMENT.strip().lower() == "production":
+            secret = (self.JWT_SECRET_KEY or "").strip()
+            if not secret or secret in DEFAULT_INSECURE_JWT_SECRETS:
+                raise ValueError("JWT_SECRET_KEY phải được cấu hình bảo mật khi ENVIRONMENT=production.")
+            if len(secret) < 32:
+                raise ValueError("JWT_SECRET_KEY phải có độ dài tối thiểu 32 ký tự khi ENVIRONMENT=production.")
         return self
 
 

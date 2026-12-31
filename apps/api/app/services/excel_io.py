@@ -1,7 +1,10 @@
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
+import logging
 from typing import Any
+import zipfile
 
+from fastapi import HTTPException, UploadFile, status
 import openpyxl
 import pandas as pd
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -9,6 +12,90 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from app.db.models import PeriodType
 
 PRODUCT_TAX_CODE = "THUE_SP"
+MAX_EXCEL_UPLOAD_BYTES = 5 * 1024 * 1024
+MAX_EXCEL_ZIP_ENTRIES = 200
+MAX_EXCEL_UNCOMPRESSED_BYTES = 25 * 1024 * 1024
+UPLOAD_CHUNK_SIZE = 64 * 1024
+ZIP_MAGIC_BYTES = b"PK\x03\x04"
+
+logger = logging.getLogger(__name__)
+
+
+def validate_excel_bytes(file_bytes: bytes) -> None:
+    """Validate uploaded .xlsx bytes against magic bytes, zip-bomb, and XXE threats."""
+    if not file_bytes.startswith(ZIP_MAGIC_BYTES):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Tệp tải lên không phải định dạng Excel (.xlsx) hợp lệ.",
+        )
+
+    try:
+        with zipfile.ZipFile(BytesIO(file_bytes)) as zf:
+            infos = zf.infolist()
+            if len(infos) > MAX_EXCEL_ZIP_ENTRIES:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Tệp Excel chứa quá nhiều thành phần bên trong và không được chấp nhận.",
+                )
+
+            declared_total = sum(info.file_size for info in infos)
+            if declared_total > MAX_EXCEL_UNCOMPRESSED_BYTES:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Dung lượng giải nén của tệp Excel vượt quá giới hạn an toàn (25 MB).",
+                )
+
+            actual_total = 0
+            for info in infos:
+                lower_name = info.filename.lower()
+                if lower_name.endswith(".xml") or lower_name.endswith(".rels"):
+                    with zf.open(info, "r") as entry:
+                        remaining = MAX_EXCEL_UNCOMPRESSED_BYTES - actual_total + 1
+                        content = entry.read(remaining)
+                        actual_total += len(content)
+                        if actual_total > MAX_EXCEL_UNCOMPRESSED_BYTES:
+                            raise HTTPException(
+                                status_code=status.HTTP_400_BAD_REQUEST,
+                                detail="Dung lượng giải nén của tệp Excel vượt quá giới hạn an toàn (25 MB).",
+                            )
+                        lower_content = content.lower()
+                        if b"<!doctype" in lower_content or b"<!entity" in lower_content:
+                            raise HTTPException(
+                                status_code=status.HTTP_400_BAD_REQUEST,
+                                detail="Tệp Excel chứa cấu trúc XML không an toàn (DOCTYPE/ENTITY).",
+                            )
+    except zipfile.BadZipFile as exc:
+        logger.warning("Rejected invalid zip/xlsx upload: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Tệp Excel bị hỏng hoặc không đúng định dạng .xlsx.",
+        ) from exc
+
+
+async def read_and_validate_excel_upload(file: UploadFile) -> bytes:
+    """Safely read an uploaded .xlsx file in chunks and enforce security checks."""
+    filename = (file.filename or "").strip()
+    if not filename.lower().endswith(".xlsx"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Chỉ chấp nhận tệp định dạng .xlsx.",
+        )
+
+    buf = bytearray()
+    while True:
+        chunk = await file.read(UPLOAD_CHUNK_SIZE)
+        if not chunk:
+            break
+        buf.extend(chunk)
+        if len(buf) > MAX_EXCEL_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail="Tệp Excel vượt quá dung lượng tối đa cho phép (5 MB).",
+            )
+
+    file_bytes = bytes(buf)
+    validate_excel_bytes(file_bytes)
+    return file_bytes
 
 
 def _to_decimal(val: Any) -> Decimal | None:
@@ -101,7 +188,8 @@ def parse_input_excel(
     try:
         df = pd.read_excel(BytesIO(file_bytes), header=3)
     except Exception as exc:
-        return {}, None, False, [f"Không thể đọc file Excel: {exc}"], []
+        logger.warning("Failed to parse uploaded Excel file: %s", exc)
+        return {}, None, False, ["Không thể đọc tệp Excel. Vui lòng kiểm tra đúng định dạng mẫu .xlsx."], []
 
     if df.shape[1] < 4:
         return {}, None, False, ["File Excel phải có ít nhất 4 cột: Mã ngành, Tên ngành, GO, VA."], []

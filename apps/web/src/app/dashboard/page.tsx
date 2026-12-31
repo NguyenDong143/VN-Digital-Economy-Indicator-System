@@ -18,6 +18,7 @@ import {
   unitLabel,
   unitShortLabel,
 } from "@/lib/formatters";
+import { sanitizeCsvCell } from "@/lib/security";
 import { NationalQuarterSlice } from "@/lib/types";
 
 export default function DashboardPage() {
@@ -167,15 +168,13 @@ export default function DashboardPage() {
     },
   ];
 
-  const csvCell = (value: string) => `"${value.replace(/"/g, '""')}"`;
-
   const exportCsv = () => {
     if (!data) return;
     const headerCols = ["Chi_Tieu", ...cols.map((c) => c.label.replace(/\s+/g, "_")), "Don_Vi"];
     const lines = [
-      headerCols.map(csvCell).join(","),
+      headerCols.map(sanitizeCsvCell).join(","),
       ...summaryRows.map((r) =>
-        [r.csvKey, ...cols.map((c) => (c.slice ? r.csvFn(c.slice) : "")), r.unit].map(csvCell).join(",")
+        [r.csvKey, ...cols.map((c) => (c.slice ? r.csvFn(c.slice) : "")), r.unit].map(sanitizeCsvCell).join(",")
       ),
     ];
     const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });

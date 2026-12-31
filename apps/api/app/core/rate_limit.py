@@ -71,11 +71,14 @@ _rate_limiter = SlidingWindowRateLimiter()
 
 
 def get_client_ip(request: Request) -> str:
-    forwarded_for = request.headers.get("x-forwarded-for")
-    if forwarded_for:
-        first_ip = forwarded_for.split(",")[0].strip()
-        if first_ip:
-            return first_ip
+    if settings.TRUSTED_PROXY_HOPS > 0:
+        forwarded_for = request.headers.get("x-forwarded-for")
+        if forwarded_for:
+            ips = [ip.strip() for ip in forwarded_for.split(",") if ip.strip()]
+            if ips:
+                if len(ips) >= settings.TRUSTED_PROXY_HOPS:
+                    return ips[-settings.TRUSTED_PROXY_HOPS]
+                return ips[0]
     if request.client and request.client.host:
         return request.client.host
     return "unknown"

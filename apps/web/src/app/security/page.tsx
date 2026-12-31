@@ -6,6 +6,11 @@ import { AppShell } from "@/components/layout/AppShell";
 import { RoleGuard } from "@/components/layout/RoleGuard";
 import { useAuth } from "@/hooks/useAuth";
 import { apiClient, storeAuthSession } from "@/lib/api";
+import {
+  STRONG_PASSWORD_HINT,
+  STRONG_PASSWORD_MIN_LENGTH,
+  validateStrongPassword,
+} from "@/lib/security";
 import { User } from "@/lib/types";
 
 export default function SecurityPage() {
@@ -28,8 +33,9 @@ export default function SecurityPage() {
       setError("Vui lòng nhập mật khẩu hiện tại.");
       return;
     }
-    if (newPassword.length < 6) {
-      setError("Mật khẩu mới phải có ít nhất 6 ký tự.");
+    const passwordError = validateStrongPassword(newPassword);
+    if (passwordError) {
+      setError(passwordError);
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -138,7 +144,8 @@ export default function SecurityPage() {
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     autoComplete="new-password"
-                    placeholder="Tối thiểu 6 ký tự"
+                    minLength={STRONG_PASSWORD_MIN_LENGTH}
+                    placeholder={`Tối thiểu ${STRONG_PASSWORD_MIN_LENGTH} ký tự`}
                     className="w-full rounded-xl border border-[#CBD5E1] bg-white px-3.5 py-2.5 pr-10 text-sm text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#1D4E89]/25 focus:border-[#1D4E89]"
                   />
                   <button
@@ -150,6 +157,7 @@ export default function SecurityPage() {
                     {showNew ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
+                <p className="mt-1.5 text-[11px] text-slate-500">{STRONG_PASSWORD_HINT}</p>
               </div>
 
               <div>

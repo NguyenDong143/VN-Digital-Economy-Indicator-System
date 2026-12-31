@@ -19,8 +19,21 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 import { warmupBackend } from "@/lib/api";
 import { PtitTcktHeaderLockup } from "@/components/layout/PtitLogos";
+import {
+  STRONG_PASSWORD_HINT,
+  STRONG_PASSWORD_MIN_LENGTH,
+  validateStrongPassword,
+} from "@/lib/security";
 
 const ENABLE_DEMO_LOGIN = process.env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN === "true";
+const DEMO_ADMIN_EMAIL = process.env.NEXT_PUBLIC_DEMO_ADMIN_EMAIL?.trim() || "";
+const DEMO_ADMIN_PASSWORD = process.env.NEXT_PUBLIC_DEMO_ADMIN_PASSWORD || "";
+const DEMO_USER_EMAIL = process.env.NEXT_PUBLIC_DEMO_USER_EMAIL?.trim() || "";
+const DEMO_USER_PASSWORD = process.env.NEXT_PUBLIC_DEMO_USER_PASSWORD || "";
+
+const HAS_DEMO_ADMIN = Boolean(DEMO_ADMIN_EMAIL && DEMO_ADMIN_PASSWORD);
+const HAS_DEMO_USER = Boolean(DEMO_USER_EMAIL && DEMO_USER_PASSWORD);
+const SHOW_DEMO_SECTION = ENABLE_DEMO_LOGIN && (HAS_DEMO_ADMIN || HAS_DEMO_USER);
 
 export default function LoginPage() {
   const { login, register } = useAuth();
@@ -74,6 +87,11 @@ export default function LoginPage() {
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setAlert(null);
+    const passwordError = validateStrongPassword(regPass);
+    if (passwordError) {
+      setAlert({ type: "error", msg: passwordError });
+      return;
+    }
     if (regPass !== regConfirm) {
       setAlert({ type: "error", msg: "Mật khẩu xác nhận không khớp." });
       return;
@@ -381,50 +399,54 @@ export default function LoginPage() {
                 </p>
               )}
 
-              {ENABLE_DEMO_LOGIN && (
+              {SHOW_DEMO_SECTION && (
                 <div className="pt-3 space-y-3">
                   <div className="flex items-center gap-3">
                     <div className="h-[1px] flex-1 bg-slate-200" />
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                      ĐĂNG NHẬP NHANH (DEMO 1-CLICK)
+                      ĐĂNG NHẬP NHANH (DEV DEMO)
                     </span>
                     <div className="h-[1px] flex-1 bg-slate-200" />
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => quickDemoLogin("admin@labkts.vn", "Admin@123")}
-                      className="p-3 rounded-xl bg-[#FFF1F2] hover:bg-[#FFE4E6]/80 border border-[#FECDD3] text-left transition-colors flex items-start gap-2.5 cursor-pointer"
-                    >
-                      <div className="w-7 h-7 rounded-lg bg-white text-[#C81E25] border border-[#FECDD3]/80 flex items-center justify-center shrink-0 mt-0.5">
-                        <ShieldCheck className="w-3.5 h-3.5" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-[#C81E25] truncate">Lab KTS Admin</div>
-                        <div className="text-[10px] text-slate-600 font-mono truncate mt-0.5">
-                          admin@labkts.vn
+                    {HAS_DEMO_ADMIN && (
+                      <button
+                        type="button"
+                        onClick={() => quickDemoLogin(DEMO_ADMIN_EMAIL, DEMO_ADMIN_PASSWORD)}
+                        className="p-3 rounded-xl bg-[#FFF1F2] hover:bg-[#FFE4E6]/80 border border-[#FECDD3] text-left transition-colors flex items-start gap-2.5 cursor-pointer"
+                      >
+                        <div className="w-7 h-7 rounded-lg bg-white text-[#C81E25] border border-[#FECDD3]/80 flex items-center justify-center shrink-0 mt-0.5">
+                          <ShieldCheck className="w-3.5 h-3.5" />
                         </div>
-                        <div className="text-[10px] text-slate-500 mt-0.5">Toàn quyền 5 tab</div>
-                      </div>
-                    </button>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[#C81E25] truncate">Lab KTS Admin</div>
+                          <div className="text-[10px] text-slate-600 font-mono truncate mt-0.5">
+                            {DEMO_ADMIN_EMAIL}
+                          </div>
+                          <div className="text-[10px] text-slate-500 mt-0.5">Toàn quyền 5 tab</div>
+                        </div>
+                      </button>
+                    )}
 
-                    <button
-                      type="button"
-                      onClick={() => quickDemoLogin("vietnam@thongke.vn", "Vietnam@123")}
-                      className="p-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-left transition-colors flex items-start gap-2.5 cursor-pointer"
-                    >
-                      <div className="w-7 h-7 rounded-lg bg-white text-[#2563A6] border border-slate-200 flex items-center justify-center shrink-0 mt-0.5">
-                        <UserCheck className="w-3.5 h-3.5" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-[#0F172A] truncate">Chuyên viên</div>
-                        <div className="text-[10px] text-slate-600 font-mono truncate mt-0.5">
-                          vietnam@thongke.vn
+                    {HAS_DEMO_USER && (
+                      <button
+                        type="button"
+                        onClick={() => quickDemoLogin(DEMO_USER_EMAIL, DEMO_USER_PASSWORD)}
+                        className="p-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-left transition-colors flex items-start gap-2.5 cursor-pointer"
+                      >
+                        <div className="w-7 h-7 rounded-lg bg-white text-[#2563A6] border border-slate-200 flex items-center justify-center shrink-0 mt-0.5">
+                          <UserCheck className="w-3.5 h-3.5" />
                         </div>
-                        <div className="text-[10px] text-slate-500 mt-0.5">Khóa tab Tham số</div>
-                      </div>
-                    </button>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[#0F172A] truncate">Chuyên viên</div>
+                          <div className="text-[10px] text-slate-600 font-mono truncate mt-0.5">
+                            {DEMO_USER_EMAIL}
+                          </div>
+                          <div className="text-[10px] text-slate-500 mt-0.5">Khóa tab Tham số</div>
+                        </div>
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -472,31 +494,36 @@ export default function LoginPage() {
                 Vai trò mặc định: <strong className="text-[#2563A6]">Chuyên viên Thống kê</strong> (Xem Dashboard &amp; Nhập liệu GO/VA).
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-[#0F172A] mb-1">Mật khẩu (≥ 6 ký tự)</label>
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    value={regPass}
-                    onChange={(e) => setRegPass(e.target.value)}
-                    placeholder="••••••"
-                    className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 border border-slate-200 text-[#0F172A] focus:bg-white focus:border-[#2563A6] focus:outline-none"
-                  />
+              <div className="space-y-1.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-[#0F172A] mb-1">
+                      Mật khẩu (≥ {STRONG_PASSWORD_MIN_LENGTH} ký tự)
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      minLength={STRONG_PASSWORD_MIN_LENGTH}
+                      value={regPass}
+                      onChange={(e) => setRegPass(e.target.value)}
+                      placeholder="••••••••••••"
+                      className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 border border-slate-200 text-[#0F172A] focus:bg-white focus:border-[#2563A6] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-[#0F172A] mb-1">Xác nhận mật khẩu</label>
+                    <input
+                      type="password"
+                      required
+                      minLength={STRONG_PASSWORD_MIN_LENGTH}
+                      value={regConfirm}
+                      onChange={(e) => setRegConfirm(e.target.value)}
+                      placeholder="••••••••••••"
+                      className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 border border-slate-200 text-[#0F172A] focus:bg-white focus:border-[#2563A6] focus:outline-none"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-[#0F172A] mb-1">Xác nhận mật khẩu</label>
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    value={regConfirm}
-                    onChange={(e) => setRegConfirm(e.target.value)}
-                    placeholder="••••••"
-                    className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 border border-slate-200 text-[#0F172A] focus:bg-white focus:border-[#2563A6] focus:outline-none"
-                  />
-                </div>
+                <p className="text-[11px] text-slate-500 leading-snug">{STRONG_PASSWORD_HINT}</p>
               </div>
 
               <button

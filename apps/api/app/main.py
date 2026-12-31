@@ -1,7 +1,9 @@
 from contextlib import asynccontextmanager
+import logging
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.v1.router import api_router
@@ -10,6 +12,7 @@ from app.db.models import Base
 from app.db.session import engine
 
 DOCS_PATHS = {"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"}
+logger = logging.getLogger("vn_kts.api")
 
 
 class SecurityHeadersMiddleware:
@@ -65,24 +68,43 @@ async def lifespan(_: FastAPI):
     await engine.dispose()
 
 
-app = FastAPI(
-    title=settings.APP_NAME,
-    version="1.0.0",
-    lifespan=lifespan,
-)
+def create_app(environment: str | None = None) -> FastAPI:
+    effective_env = (environment if environment is not None else settings.ENVIRONMENT).strip().lower()
+    is_prod = effective_env == "production"
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.CORS_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With"],
-)
-app.add_middleware(SecurityHeadersMiddleware)
+    application = FastAPI(
+        title=settings.APP_NAME,
+        version="1.0.0",
+        lifespan=lifespan,
+        docs_url=None if is_prod else "/docs",
+        redoc_url=None if is_prod else "/redoc",
+        openapi_url=None if is_prod else "/openapi.json",
+    )
 
-app.include_router(api_router, prefix=settings.API_V1_PREFIX)
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.CORS_ORIGINS,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With"],
+    )
+    application.add_middleware(SecurityHeadersMiddleware)
+
+    @application.exception_handler(Exception)
+    async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+        logger.exception("Unhandled exception on %s %s", request.method, request.url.path, exc_info=exc)
+        return JSONResponse(
+            status_code=500,
+            content={"detail": "Đã xảy ra lỗi hệ thống nội bộ. Vui lòng thử lại sau."},
+        )
+
+    application.include_router(api_router, prefix=settings.API_V1_PREFIX)
+
+    @application.get("/health")
+    async def health_check() -> dict[str, str]:
+        return {"status": "ok"}
+
+    return application
 
 
-@app.get("/health")
-async def health_check() -> dict[str, str]:
-    return {"status": "ok"}
+app = create_app()
