@@ -1,6 +1,7 @@
 import asyncio
 from datetime import datetime, timedelta, timezone
 from typing import Callable
+from uuid import uuid4
 
 import bcrypt
 import jwt
@@ -48,6 +49,7 @@ def create_token(
     token_type: str,
     expires_delta: timedelta,
     token_version: int = 1,
+    jti: str | None = None,
 ) -> str:
     now = datetime.now(timezone.utc)
     payload = {
@@ -56,6 +58,9 @@ def create_token(
         "province_code": province_code,
         "type": token_type,
         "tv": token_version,
+        "iss": settings.JWT_ISSUER,
+        "aud": settings.JWT_AUDIENCE,
+        "jti": jti or uuid4().hex,
         "iat": now,
         "exp": now + expires_delta,
     }
@@ -67,6 +72,7 @@ def create_access_token(
     role: UserRole,
     province_code: str | None,
     token_version: int = 1,
+    jti: str | None = None,
 ) -> str:
     return create_token(
         subject=email,
@@ -75,7 +81,28 @@ def create_access_token(
         token_type="access",
         expires_delta=timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
         token_version=token_version,
+        jti=jti,
     )
+
+
+def create_refresh_token_with_jti(
+    email: str,
+    role: UserRole,
+    province_code: str | None,
+    token_version: int = 1,
+    jti: str | None = None,
+) -> tuple[str, str]:
+    token_jti = jti or uuid4().hex
+    token = create_token(
+        subject=email,
+        role=role.value,
+        province_code=province_code,
+        token_type="refresh",
+        expires_delta=timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
+        token_version=token_version,
+        jti=token_jti,
+    )
+    return token, token_jti
 
 
 def create_refresh_token(
@@ -83,20 +110,27 @@ def create_refresh_token(
     role: UserRole,
     province_code: str | None,
     token_version: int = 1,
+    jti: str | None = None,
 ) -> str:
-    return create_token(
-        subject=email,
-        role=role.value,
+    token, _ = create_refresh_token_with_jti(
+        email=email,
+        role=role,
         province_code=province_code,
-        token_type="refresh",
-        expires_delta=timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
         token_version=token_version,
+        jti=jti,
     )
+    return token
 
 
 def decode_token(token: str) -> dict:
     try:
-        return jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+        return jwt.decode(
+            token,
+            settings.JWT_SECRET_KEY,
+            algorithms=[settings.JWT_ALGORITHM],
+            issuer=settings.JWT_ISSUER,
+            audience=settings.JWT_AUDIENCE,
+        )
     except jwt.PyJWTError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

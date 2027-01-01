@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import {
   BarChart3,
   ChevronsLeft,
+  FileClock,
   GitCompareArrows,
   KeyRound,
   LayoutDashboard,
@@ -41,6 +42,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/security", label: "Bảo mật & Mật khẩu", group: "Quản trị & Dữ liệu", icon: KeyRound },
   { href: "/admin/params", label: "Tham số Beta & ICT", group: "Quản trị & Dữ liệu", icon: SlidersHorizontal, adminOnly: true },
   { href: "/admin/users", label: "Phê duyệt Tài khoản", group: "Quản trị & Dữ liệu", icon: Users, adminOnly: true },
+  { href: "/admin/audit-logs", label: "Nhật ký bảo mật", group: "Quản trị & Dữ liệu", icon: FileClock, adminOnly: true },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -80,7 +82,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     pathname.startsWith(`${item.href}/`) ||
     (item.href === "/admin/params" &&
       pathname.startsWith("/admin/") &&
-      !pathname.startsWith("/admin/users"));
+      !pathname.startsWith("/admin/users") &&
+      !pathname.startsWith("/admin/audit-logs"));
   const currentItem = NAV_ITEMS.find(matchesNavItem) || NAV_ITEMS[0];
 
   const initials = (user?.full_name || "VN")

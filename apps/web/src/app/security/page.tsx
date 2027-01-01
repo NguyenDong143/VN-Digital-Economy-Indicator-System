@@ -59,7 +59,7 @@ export default function SecurityPage() {
         current_password: currentPassword,
         new_password: newPassword,
       });
-      if (res.data.access_token && res.data.refresh_token) {
+      if (res.data.access_token) {
         storeAuthSession(res.data.access_token, res.data.refresh_token, res.data.user ?? user);
       }
       setMessage(res.data.message || "Đã đổi mật khẩu thành công.");

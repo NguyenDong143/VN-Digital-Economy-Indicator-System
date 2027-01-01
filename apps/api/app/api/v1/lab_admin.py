@@ -1,18 +1,31 @@
 from decimal import Decimal
+from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.audit import parse_audit_details, record_audit_event
 from app.core.security import get_current_user, require_role
-from app.db.models import DtiBetaParam, IctSpendingParam, Province, Sector, User, UserRole
+from app.db.models import (
+    DtiBetaParam,
+    IctSpendingParam,
+    Province,
+    Sector,
+    SecurityAuditLog,
+    User,
+    UserRole,
+    utcnow,
+)
 from app.db.session import get_db
 from app.schemas.admin import (
     AdminProvinceOption,
     AdminUserOut,
     AdminUsersListResponse,
     AdminUserUpdateRequest,
+    AuditLogItem,
+    AuditLogListResponse,
     DtiBetaYearResponse,
     DtiBetaYearUpdateRequest,
     DtiProvinceRow,
@@ -71,6 +84,8 @@ async def get_dti_beta_year(year: int, db: AsyncSession = Depends(get_db)) -> Dt
 async def update_dti_beta_year(
     year: int,
     payload: DtiBetaYearUpdateRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> DtiBetaYearResponse:
     provinces = (
@@ -118,6 +133,7 @@ async def update_dti_beta_year(
         raise HTTPException(status_code=400, detail="Cần nhập DTI cho ít nhất 1 tỉnh/thành phố.")
 
     dti_vn, betas = KtsCalculationEngine.calculate_provincial_betas(dti_map, payload.beta_vn_input)
+    now_ts = utcnow()
 
     vn_row = existing_by_pid.get(vn_prov.id)
     if vn_row is None:
@@ -126,6 +142,8 @@ async def update_dti_beta_year(
     vn_row.dti_value = dti_vn
     vn_row.beta_vn_input = payload.beta_vn_input
     vn_row.beta_calculated = payload.beta_vn_input
+    vn_row.updated_by = current_user.id
+    vn_row.updated_at = now_ts
 
     for prov in provinces:
         if prov.is_national:
@@ -139,7 +157,25 @@ async def update_dti_beta_year(
         p_row.dti_value = dti_map.get(prov.code)
         p_row.beta_vn_input = None
         p_row.beta_calculated = betas.get(prov.code)
+        p_row.updated_by = current_user.id
+        p_row.updated_at = now_ts
 
+    await record_audit_event(
+        db,
+        event_type="ADMIN_PARAM_UPDATED",
+        status="SUCCESS",
+        request=request,
+        actor_user_id=current_user.id,
+        actor_email=current_user.email,
+        target_type="dti_beta",
+        target_id=str(year),
+        details={
+            "param_group": "dti_beta",
+            "year": year,
+            "beta_vn_input": str(payload.beta_vn_input),
+            "updated_province_count": len(updated_codes),
+        },
+    )
     await db.commit()
     return await get_dti_beta_year(year, db)
 
@@ -209,6 +245,8 @@ async def get_ict_spending_year(
 async def update_ict_spending_year(
     year: int,
     payload: IctSpendingYearUpdateRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> IctSpendingYearResponse:
     provinces = (await db.execute(select(Province).where(Province.is_active.is_(True)))).scalars().all()
@@ -240,6 +278,7 @@ async def update_ict_spending_year(
     prov_by_sid = {r.sector_id: r for r in prov_rows}
 
     updated_national_rates: dict[int, Decimal | None] = {}
+    now_ts = utcnow()
 
     for item in payload.rows:
         sec = sec_by_code[item.sector_code.upper()]
@@ -255,6 +294,8 @@ async def update_ict_spending_year(
             vn_row.ict_national_rate = vn_rate
             vn_row.conversion_factor = Decimal("1")
             vn_row.ict_province_rate = vn_rate
+            vn_row.updated_by = current_user.id
+            vn_row.updated_at = now_ts
             updated_national_rates[sec.id] = vn_rate
 
         effective_vn_rate = (
@@ -279,6 +320,8 @@ async def update_ict_spending_year(
             p_row.ict_province_rate = KtsCalculationEngine.calculate_ict_rate(
                 effective_vn_rate, conv, sec.is_core_ict
             )
+            p_row.updated_by = current_user.id
+            p_row.updated_at = now_ts
 
     if updated_national_rates:
         dep_stmt = select(IctSpendingParam).where(
@@ -301,7 +344,25 @@ async def update_ict_spending_year(
             dep_row.ict_province_rate = KtsCalculationEngine.calculate_ict_rate(
                 new_vn_rate, dep_conv, sec.is_core_ict
             )
+            dep_row.updated_by = current_user.id
+            dep_row.updated_at = now_ts
 
+    await record_audit_event(
+        db,
+        event_type="ADMIN_PARAM_UPDATED",
+        status="SUCCESS",
+        request=request,
+        actor_user_id=current_user.id,
+        actor_email=current_user.email,
+        target_type="ict_spending",
+        target_id=f"{prov.code}:{year}",
+        details={
+            "param_group": "ict_spending",
+            "province_code": prov.code,
+            "year": year,
+            "row_count": len(payload.rows),
+        },
+    )
     await db.commit()
     return await get_ict_spending_year(year=year, province_code=prov.code, db=db)
 
@@ -323,7 +384,12 @@ async def list_sectors(db: AsyncSession = Depends(get_db)) -> list[SectorOut]:
 
 
 @router.post("/sectors", response_model=SectorOut, status_code=status.HTTP_201_CREATED)
-async def create_sector(payload: SectorCreateRequest, db: AsyncSession = Depends(get_db)) -> SectorOut:
+async def create_sector(
+    payload: SectorCreateRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> SectorOut:
     code = payload.code.strip().upper()
     existing = (await db.execute(select(Sector).where(Sector.code == code))).scalar_one_or_none()
     if existing:
@@ -334,8 +400,22 @@ async def create_sector(payload: SectorCreateRequest, db: AsyncSession = Depends
         is_core_ict=payload.is_core_ict,
         display_order=payload.display_order,
         is_active=payload.is_active,
+        updated_by=current_user.id,
+        updated_at=utcnow(),
     )
     db.add(sector)
+    await db.flush()
+    await record_audit_event(
+        db,
+        event_type="ADMIN_SECTOR_UPDATED",
+        status="SUCCESS",
+        request=request,
+        actor_user_id=current_user.id,
+        actor_email=current_user.email,
+        target_type="sector",
+        target_id=str(sector.id),
+        details={"action": "create", "code": sector.code, "name": sector.name, "is_core_ict": sector.is_core_ict},
+    )
     await db.commit()
     await db.refresh(sector)
     return SectorOut(
@@ -349,18 +429,42 @@ async def create_sector(payload: SectorCreateRequest, db: AsyncSession = Depends
 
 
 @router.put("/sectors/{sector_id}", response_model=SectorOut)
-async def update_sector(sector_id: int, payload: SectorUpdateRequest, db: AsyncSession = Depends(get_db)) -> SectorOut:
+async def update_sector(
+    sector_id: int,
+    payload: SectorUpdateRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> SectorOut:
     sector = (await db.execute(select(Sector).where(Sector.id == sector_id))).scalar_one_or_none()
     if sector is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy ngành.")
+    changed: dict = {}
     if payload.name is not None:
         sector.name = payload.name.strip()
+        changed["name"] = sector.name
     if payload.is_core_ict is not None:
         sector.is_core_ict = payload.is_core_ict
+        changed["is_core_ict"] = sector.is_core_ict
     if payload.display_order is not None:
         sector.display_order = payload.display_order
+        changed["display_order"] = sector.display_order
     if payload.is_active is not None:
         sector.is_active = payload.is_active
+        changed["is_active"] = sector.is_active
+    sector.updated_by = current_user.id
+    sector.updated_at = utcnow()
+    await record_audit_event(
+        db,
+        event_type="ADMIN_SECTOR_UPDATED",
+        status="SUCCESS",
+        request=request,
+        actor_user_id=current_user.id,
+        actor_email=current_user.email,
+        target_type="sector",
+        target_id=str(sector.id),
+        details={"action": "update", "code": sector.code, "changes": changed},
+    )
     await db.commit()
     await db.refresh(sector)
     return SectorOut(
@@ -374,11 +478,29 @@ async def update_sector(sector_id: int, payload: SectorUpdateRequest, db: AsyncS
 
 
 @router.delete("/sectors/{sector_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_sector(sector_id: int, db: AsyncSession = Depends(get_db)) -> None:
+async def delete_sector(
+    sector_id: int,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
     sector = (await db.execute(select(Sector).where(Sector.id == sector_id))).scalar_one_or_none()
     if sector is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy ngành.")
     sector.is_active = False
+    sector.updated_by = current_user.id
+    sector.updated_at = utcnow()
+    await record_audit_event(
+        db,
+        event_type="ADMIN_SECTOR_UPDATED",
+        status="SUCCESS",
+        request=request,
+        actor_user_id=current_user.id,
+        actor_email=current_user.email,
+        target_type="sector",
+        target_id=str(sector.id),
+        details={"action": "deactivate", "code": sector.code},
+    )
     await db.commit()
 
 
@@ -419,6 +541,7 @@ async def list_users(db: AsyncSession = Depends(get_db)) -> AdminUsersListRespon
 async def update_user_access(
     user_id: int,
     payload: AdminUserUpdateRequest,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> AdminUserOut:
@@ -437,6 +560,7 @@ async def update_user_access(
     old_is_active = user.is_active
     old_role = user.role
     old_province_id = user.province_id
+    old_province_code = user.province.code if user.province else None
 
     if payload.clear_province:
         user.province_id = None
@@ -460,13 +584,39 @@ async def update_user_access(
     if payload.is_active is not None:
         user.is_active = payload.is_active
 
+    revoked = False
     if (
         (old_is_active and not user.is_active)
         or (user.role != old_role)
         or (user.province_id != old_province_id)
     ):
         user.token_version = (user.token_version or 1) + 1
+        user.refresh_jti = None
+        revoked = True
 
+    user.updated_by = current_user.id
+    user.updated_at = utcnow()
+    new_province_code = user.province.code if user.province else None
+    await record_audit_event(
+        db,
+        event_type="ADMIN_USER_UPDATED",
+        status="SUCCESS",
+        request=request,
+        actor_user_id=current_user.id,
+        actor_email=current_user.email,
+        target_type="user",
+        target_id=str(user.id),
+        details={
+            "target_email": user.email,
+            "old_role": old_role.value,
+            "new_role": user.role.value,
+            "old_province_code": old_province_code,
+            "new_province_code": new_province_code,
+            "old_is_active": old_is_active,
+            "new_is_active": user.is_active,
+            "session_revoked": revoked,
+        },
+    )
     await db.commit()
     refreshed = (
         await db.execute(
@@ -477,3 +627,57 @@ async def update_user_access(
         )
     ).scalar_one()
     return _to_admin_user_out(refreshed)
+
+
+@router.get("/audit-logs", response_model=AuditLogListResponse)
+async def list_audit_logs(
+    event_type: Optional[str] = Query(default=None, max_length=64),
+    status_filter: Optional[str] = Query(default=None, alias="status", max_length=16),
+    actor_email: Optional[str] = Query(default=None, max_length=255),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: AsyncSession = Depends(get_db),
+) -> AuditLogListResponse:
+    conditions = []
+    if event_type and event_type.strip():
+        conditions.append(SecurityAuditLog.event_type == event_type.strip().upper())
+    if status_filter and status_filter.strip():
+        conditions.append(SecurityAuditLog.status == status_filter.strip().upper())
+    if actor_email and actor_email.strip():
+        conditions.append(func.lower(SecurityAuditLog.actor_email) == actor_email.strip().lower())
+
+    count_stmt = select(func.count(SecurityAuditLog.id))
+    items_stmt = select(SecurityAuditLog)
+    if conditions:
+        count_stmt = count_stmt.where(*conditions)
+        items_stmt = items_stmt.where(*conditions)
+
+    total = int((await db.execute(count_stmt)).scalar_one() or 0)
+    rows = (
+        await db.execute(
+            items_stmt.order_by(SecurityAuditLog.id.desc()).offset(offset).limit(limit)
+        )
+    ).scalars().all()
+
+    return AuditLogListResponse(
+        total=total,
+        limit=limit,
+        offset=offset,
+        items=[
+            AuditLogItem(
+                id=row.id,
+                created_at=row.created_at.isoformat() if row.created_at is not None else "",
+                request_id=row.request_id,
+                event_type=row.event_type,
+                status=row.status,
+                actor_user_id=row.actor_user_id,
+                actor_email=row.actor_email,
+                target_type=row.target_type,
+                target_id=row.target_id,
+                ip_address=row.ip_address,
+                user_agent=row.user_agent,
+                details=parse_audit_details(row.details_json),
+            )
+            for row in rows
+        ],
+    )

@@ -1,4 +1,5 @@
 from collections import deque
+import logging
 import math
 import threading
 import time
@@ -7,6 +8,8 @@ from typing import Callable
 from fastapi import HTTPException, Request, status
 
 from app.core.config import settings
+
+logger = logging.getLogger("vn_kts.rate_limit")
 
 
 class SlidingWindowRateLimiter:
@@ -102,6 +105,18 @@ def rate_limit_dependency(
         key = f"{bucket}:{client_ip}"
         allowed, retry_after = _rate_limiter.check(key, limit=limit, window_seconds=effective_window)
         if not allowed:
+            req_id = getattr(request.state, "request_id", None)
+            logger.warning(
+                "Rate limit exceeded",
+                extra={
+                    "event_type": "RATE_LIMIT_EXCEEDED",
+                    "audit_status": "DENIED",
+                    "bucket": bucket,
+                    "client_ip": client_ip,
+                    "retry_after": retry_after,
+                    "request_id": req_id,
+                },
+            )
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail=(

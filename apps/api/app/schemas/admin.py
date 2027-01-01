@@ -1,4 +1,5 @@
 from decimal import Decimal
+from typing import Any
 from pydantic import BaseModel, EmailStr, Field
 
 from app.db.models import UserRole
@@ -105,3 +106,25 @@ class AdminUserUpdateRequest(BaseModel):
     province_code: str | None = None
     clear_province: bool = False
     is_active: bool | None = None
+
+
+class AuditLogItem(BaseModel):
+    id: int
+    created_at: str
+    request_id: str | None = None
+    event_type: str
+    status: str
+    actor_user_id: int | None = None
+    actor_email: str | None = None
+    target_type: str | None = None
+    target_id: str | None = None
+    ip_address: str | None = None
+    user_agent: str | None = None
+    details: dict[str, Any] = Field(default_factory=dict)
+
+
+class AuditLogListResponse(BaseModel):
+    total: int
+    limit: int
+    offset: int
+    items: list[AuditLogItem]

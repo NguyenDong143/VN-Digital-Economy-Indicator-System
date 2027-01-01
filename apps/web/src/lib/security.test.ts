@@ -1,9 +1,42 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  apiClient,
+  clearAuthSession,
+  fetchAuditLogs,
+  getStoredAccessToken,
+  getStoredRefreshToken,
+  getStoredUser,
+  storeAuthSession,
+} from "./api";
 import {
   escapeHtml,
   sanitizeCsvCell,
   validateStrongPassword,
 } from "./security";
+
+function createMemoryStorage(): Storage {
+  const store = new Map<string, string>();
+  return {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key: string) {
+      return store.has(key) ? store.get(key)! : null;
+    },
+    key(index: number) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    setItem(key: string, value: string) {
+      store.set(key, String(value));
+    },
+  };
+}
 
 describe("validateStrongPassword", () => {
   it("accepts passwords meeting all ISO strength rules", () => {
@@ -73,5 +106,99 @@ describe("sanitizeCsvCell", () => {
     expect(sanitizeCsvCell('Nganh "Loi" ICT')).toBe(`"Nganh ""Loi"" ICT"`);
     expect(sanitizeCsvCell(null)).toBe(`""`);
     expect(sanitizeCsvCell(undefined)).toBe(`""`);
+  });
+});
+
+describe("auth session storage hardening", () => {
+  let localStorageMock: Storage;
+  let sessionStorageMock: Storage;
+
+  beforeEach(() => {
+    localStorageMock = createMemoryStorage();
+    sessionStorageMock = createMemoryStorage();
+    vi.stubGlobal("window", {
+      localStorage: localStorageMock,
+      sessionStorage: sessionStorageMock,
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("enables withCredentials on apiClient for HttpOnly refresh cookie", () => {
+    expect(apiClient.defaults.withCredentials).toBe(true);
+  });
+
+  it("stores tokens and user snapshot in sessionStorage and purges legacy localStorage keys", () => {
+    localStorageMock.setItem("vn_kts_access_token", "legacy-access");
+    localStorageMock.setItem("vn_kts_refresh_token", "legacy-refresh");
+    localStorageMock.setItem("vn_kts_user", '{"id":99}');
+
+    storeAuthSession("new-access", "new-refresh", { id: 1, email: "admin@example.com" });
+
+    expect(localStorageMock.getItem("vn_kts_access_token")).toBeNull();
+    expect(localStorageMock.getItem("vn_kts_refresh_token")).toBeNull();
+    expect(localStorageMock.getItem("vn_kts_user")).toBeNull();
+
+    expect(getStoredAccessToken()).toBe("new-access");
+    expect(getStoredRefreshToken()).toBe("new-refresh");
+    expect(getStoredUser<{ id: number; email: string }>()).toEqual({
+      id: 1,
+      email: "admin@example.com",
+    });
+  });
+
+  it("removes refresh token when storing cookie-only session", () => {
+    storeAuthSession("access-1", "refresh-1", { id: 1 });
+    storeAuthSession("access-2", null, { id: 1 });
+
+    expect(getStoredAccessToken()).toBe("access-2");
+    expect(getStoredRefreshToken()).toBeNull();
+  });
+
+  it("clears both sessionStorage and legacy localStorage on clearAuthSession", () => {
+    localStorageMock.setItem("vn_kts_access_token", "legacy");
+    storeAuthSession("access", "refresh", { id: 1 });
+
+    clearAuthSession();
+
+    expect(getStoredAccessToken()).toBeNull();
+    expect(getStoredRefreshToken()).toBeNull();
+    expect(getStoredUser()).toBeNull();
+    expect(localStorageMock.getItem("vn_kts_access_token")).toBeNull();
+  });
+
+  it("returns null safely during SSR when window is undefined", () => {
+    vi.unstubAllGlobals();
+    expect(getStoredAccessToken()).toBeNull();
+    expect(getStoredRefreshToken()).toBeNull();
+    expect(getStoredUser()).toBeNull();
+    expect(() => storeAuthSession("a", "r", { id: 1 })).not.toThrow();
+    expect(() => clearAuthSession()).not.toThrow();
+  });
+
+  it("fetchAuditLogs strips empty filters and trims actor_email", async () => {
+    const spy = vi.spyOn(apiClient, "get").mockResolvedValue({
+      data: { total: 0, limit: 25, offset: 0, items: [] },
+    });
+
+    await fetchAuditLogs({
+      event_type: "LOGIN_FAILED",
+      status: "",
+      actor_email: "  admin@ptit.edu.vn  ",
+      limit: 25,
+      offset: 0,
+    });
+
+    expect(spy).toHaveBeenCalledWith("/admin/audit-logs", {
+      params: {
+        event_type: "LOGIN_FAILED",
+        actor_email: "admin@ptit.edu.vn",
+        limit: 25,
+        offset: 0,
+      },
+    });
   });
 });

@@ -6,6 +6,7 @@ import {
   apiClient,
   clearAuthSession,
   getStoredAccessToken,
+  getStoredRefreshToken,
   getStoredUser,
   storeAuthSession,
 } from "@/lib/api";
@@ -42,9 +43,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .get<User>("/auth/me")
       .then((res) => {
         setUser(res.data);
-        const currentRefresh = window.localStorage.getItem("vn_kts_refresh_token");
+        const currentRefresh = getStoredRefreshToken();
         const currentAccess = getStoredAccessToken();
-        if (currentAccess && currentRefresh) {
+        if (currentAccess) {
           storeAuthSession(currentAccess, currentRefresh, res.data);
         }
       })

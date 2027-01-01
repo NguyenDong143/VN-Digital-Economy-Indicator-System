@@ -20,8 +20,12 @@ class Settings(BaseSettings):
     DATABASE_URL: str = f"sqlite+aiosqlite:///{(BASE_DIR / 'vn_kts.db').as_posix()}"
     JWT_SECRET_KEY: str = "vn-kts-dev-secret-change-in-production-2026"
     JWT_ALGORITHM: str = "HS256"
+    JWT_ISSUER: str = "vn-kts-api"
+    JWT_AUDIENCE: str = "vn-kts-web"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 120
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    AUTH_REFRESH_COOKIE_NAME: str = "vn_kts_refresh"
+    AUTH_COOKIE_SAMESITE: str = "lax"
     AUTH_RATE_LIMIT_ENABLED: bool = True
     AUTH_RATE_LIMIT_WINDOW_SECONDS: int = 60
     AUTH_LOGIN_RATE_LIMIT: int = 10

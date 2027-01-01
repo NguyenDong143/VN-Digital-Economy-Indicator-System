@@ -2,16 +2,18 @@ services:
   db:
     image: postgres:16-alpine
     container_name: vn_kts_postgres
+    security_opt:
+      - "no-new-privileges:true"
     environment:
-      POSTGRES_DB: vn_kts
-      POSTGRES_USER: vn_kts_user
-      POSTGRES_PASSWORD: vn_kts_password
+      POSTGRES_DB: ${POSTGRES_DB:-vn_kts}
+      POSTGRES_USER: ${POSTGRES_USER:-vn_kts_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U vn_kts_user -d vn_kts"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-vn_kts_user} -d $${POSTGRES_DB:-vn_kts}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -21,13 +23,17 @@ services:
       context: .
       dockerfile: apps/api/Dockerfile
     container_name: vn_kts_backend
+    security_opt:
+      - "no-new-privileges:true"
     command: sh -c "alembic upgrade head && python scripts/seed_from_excel.py --if-empty && uvicorn app.main:app --host 0.0.0.0 --port 8000"
     environment:
       AUTO_CREATE_TABLES: "false"
-      DATABASE_URL: postgresql+asyncpg://vn_kts_user:vn_kts_password@db:5432/vn_kts
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change-me-in-production-secret}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-vn_kts_user}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-vn_kts}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY (min 32 chars) in .env}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+      SEED_USER_PASSWORD: ${SEED_USER_PASSWORD:-}
       SEED_EXCEL_PATH: /app/seed_data.xlsx
-      CORS_ORIGINS: '["http://localhost:3000","http://127.0.0.1:3000"]'
+      CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:3000","http://127.0.0.1:3000"]}
     ports:
       - "8000:8000"
     depends_on:
@@ -43,6 +49,8 @@ services:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000/api/v1}
         NEXT_PUBLIC_ENABLE_DEMO_LOGIN: ${NEXT_PUBLIC_ENABLE_DEMO_LOGIN:-false}
     container_name: vn_kts_frontend
+    security_opt:
+      - "no-new-privileges:true"
     environment:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000/api/v1}
       NEXT_PUBLIC_ENABLE_DEMO_LOGIN: ${NEXT_PUBLIC_ENABLE_DEMO_LOGIN:-false}

@@ -1,11 +1,12 @@
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.audit import record_audit_event
 from app.core.security import assert_province_write_access, get_current_user
 from app.db.models import EntryType, MacroInput, PeriodType, Province, Sector, User, utcnow
 from app.db.session import get_db
@@ -494,6 +495,7 @@ async def get_province_inputs(
 async def update_province_inputs(
     province_code: str,
     payload: ProvinceInputUpdateRequest,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ProvinceInputResponse:
@@ -581,14 +583,35 @@ async def update_province_inputs(
         sector_values=sector_values,
         product_tax=product_tax,
         user_id=current_user.id,
+        commit=False,
         update_tax=update_tax,
     )
+    await record_audit_event(
+        db,
+        event_type="MACRO_INPUT_UPDATED",
+        status="SUCCESS",
+        request=request,
+        actor_user_id=current_user.id,
+        actor_email=current_user.email,
+        target_type="macro_input",
+        target_id=f"{prov.code}:{payload.period_type.value}:{payload.year}:{effective_quarter}",
+        details={
+            "province_code": prov.code,
+            "period_type": payload.period_type.value,
+            "year": payload.year,
+            "quarter": effective_quarter,
+            "sector_count": len(sector_values),
+            "tax_input_mode": payload.tax_input_mode.value,
+        },
+    )
+    await db.commit()
     return await _build_input_response(db, prov, sectors, payload.period_type, payload.year, effective_quarter)
 
 
 @router.post("/{province_code}/import", response_model=ExcelImportPreviewResponse)
 async def import_province_excel(
     province_code: str,
+    request: Request,
     period_type: PeriodType = Query(default=PeriodType.YEAR),
     year: int = Query(default=2025, ge=2000, le=2100),
     quarter: int = Query(default=0, ge=0, le=4),
@@ -603,7 +626,26 @@ async def import_province_excel(
     if period_type == PeriodType.QUARTER and effective_quarter not in (1, 2, 3, 4):
         raise HTTPException(status_code=400, detail="quarter phải từ 1 đến 4.")
 
-    file_bytes = await read_and_validate_excel_upload(file)
+    try:
+        file_bytes = await read_and_validate_excel_upload(file)
+    except HTTPException as exc:
+        await record_audit_event(
+            db,
+            event_type="EXCEL_UPLOAD_REJECTED",
+            status="DENIED",
+            request=request,
+            actor_user_id=current_user.id,
+            actor_email=current_user.email,
+            target_type="macro_input",
+            target_id=f"{prov.code}:{period_type.value}:{year}:{effective_quarter}",
+            details={
+                "filename": file.filename,
+                "status_code": exc.status_code,
+                "reason": exc.detail,
+            },
+            commit=True,
+        )
+        raise
     sectors = await _get_active_sectors(db)
     sector_dicts = [{"code": s.code, "name": s.name, "is_core_ict": s.is_core_ict} for s in sectors]
     parsed, product_tax, has_tax_row, errors, warnings = parse_input_excel(file_bytes, sector_dicts)
@@ -645,8 +687,28 @@ async def import_province_excel(
             sector_values=parsed,
             product_tax=product_tax,
             user_id=current_user.id,
+            commit=False,
             update_tax=has_tax_row,
         )
+        await record_audit_event(
+            db,
+            event_type="EXCEL_IMPORTED",
+            status="SUCCESS",
+            request=request,
+            actor_user_id=current_user.id,
+            actor_email=current_user.email,
+            target_type="macro_input",
+            target_id=f"{prov.code}:{period_type.value}:{year}:{effective_quarter}",
+            details={
+                "filename": file.filename,
+                "province_code": prov.code,
+                "period_type": period_type.value,
+                "year": year,
+                "quarter": effective_quarter,
+                "sector_count": len(parsed),
+            },
+        )
+        await db.commit()
         committed = True
 
     return ExcelImportPreviewResponse(
